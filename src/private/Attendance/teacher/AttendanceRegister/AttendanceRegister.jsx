@@ -87,6 +87,69 @@ const EMPTY_PREV_STATS = {
 const cacheKey = (batchId, month) =>
   `${batchId}-${month.getFullYear()}-${month.getMonth()}`;
 
+/** Compute a student's monthlyAttendanceStats shape locally from current-month rows. */
+const computeUserMonthStats = ({
+  records = [],
+  userId,
+  batchId,
+  yearMonth,
+  holidaysMap = new Map(),
+  enrollmentDate = null,
+}) => {
+  let presentDays = 0;
+  let absentDays = 0;
+  let casualLeaves = 0;
+  let sickLeaves = 0;
+  let specialLeaves = 0;
+  let onDutyLeaves = 0;
+  let halfDays = 0;
+  let lateDays = 0;
+
+  const enrollStr = enrollmentDate ? String(enrollmentDate).substring(0, 10) : null;
+
+  (records || []).forEach((r) => {
+    if (!r || r.userId !== userId || !r.date) return;
+    const dateStr = String(r.date).substring(0, 10);
+    if (!dateStr.startsWith(yearMonth)) return;
+    if (enrollStr && dateStr < enrollStr) return;
+    if (holidaysMap instanceof Map && holidaysMap.has(dateStr)) return;
+    if (r.verificationStatus === "PENDING") return;
+
+    const lt = String(r.leaveType || "").toUpperCase();
+    const s = String(r.status || r.attendanceStatus || "").toLowerCase();
+    if (s === "present" || s === "p") presentDays++;
+    else if (s === "absent" || s === "a") absentDays++;
+    else if (s === "casual" || s === "cl" || s === "leave" || lt === "CASUAL") casualLeaves++;
+    else if (s === "sick" || s === "sl" || lt === "SICK") sickLeaves++;
+    else if (s === "special" || s === "spl" || lt === "SPECIAL") specialLeaves++;
+    else if (s === "on_duty" || s === "od" || lt === "ON_DUTY") onDutyLeaves++;
+    else if (s === "half_day" || s === "hd") halfDays++;
+    else if (s === "late" || s === "l") lateDays++;
+  });
+
+  const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+  const workingDays = totalPresent + absentDays + halfDays + lateDays;
+  const attendancePercentage =
+    workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+
+  return {
+    userId,
+    batchId,
+    yearMonth,
+    workingDays,
+    presentDays,
+    absentDays,
+    casualLeaves,
+    sickLeaves,
+    specialLeaves,
+    onDutyLeaves,
+    halfDays,
+    lateDays,
+    totalPresent,
+    attendancePercentage,
+  };
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Initial loading state
 // ─────────────────────────────────────────────────────────────────────────────
@@ -130,6 +193,11 @@ const AttendanceRegister = () => {
   const [studentStatsMap,  setStudentStatsMap]  = useState(new Map());
   const [currentMonthlyStatsMap, setCurrentMonthlyStatsMap] = useState(new Map());
   const [loading,          setLoading]          = useState(INITIAL_LOADING);
+
+  const newAttendanceRef = useRef([]);
+  useEffect(() => {
+    newAttendanceRef.current = newAttendance;
+  }, [newAttendance]);
 
   // ── Modal state ──────────────────────────────────────────────────────────
   const [isModalOpen,          setIsModalOpen]          = useState(false);
@@ -524,7 +592,7 @@ const AttendanceRegister = () => {
         // ── Attendance & Current Month Pre-aggregated Stats ──────────────
         if (needsAttendance) {
           const yearMonthStr = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, "0")}`;
-          const [result, currentStats, pendingList] = await Promise.all([
+          const [result, currentStats] = await Promise.all([
             newAttendanceService.getMonthlyAttendance(
               studentIds,
               selectedBatch,
@@ -532,13 +600,11 @@ const AttendanceRegister = () => {
               selectedMonth.getMonth() + 1,
             ),
             newAttendanceService.getBatchMonthlyStats(selectedBatch, yearMonthStr),
-            newAttendanceService.getPendingAttendanceRequests(selectedBatch),
           ]);
 
           if (signal?.aborted) return;
           setNewAttendance(result.documents);
           setCurrentMonthlyStatsMap(currentStats || new Map());
-          setPendingRequests(pendingList || []);
           fetchCacheRef.current.attendance = currentKey;
         }
 
@@ -613,6 +679,139 @@ const AttendanceRegister = () => {
   );
 
   // ─────────────────────────────────────────────────────────────────────────
+  // Helper: refresh single student's cumulative stats OR sync current month stats
+  // ─────────────────────────────────────────────────────────────────────────
+  const handleFetchSingleStudentStats = useCallback(
+    async (userId) => {
+      if (!selectedBatch || !batches.has(selectedBatch)) return;
+      const batch = batches.get(selectedBatch);
+
+      const rawStart = batch?.start_date ? toLocalDate(batch.start_date) : null;
+      const batchStartYear = rawStart ? rawStart.getFullYear() : null;
+      const batchStartMonth = rawStart ? rawStart.getMonth() : null;
+      const selYear = selectedMonth.getFullYear();
+      const selMonth = selectedMonth.getMonth();
+      const isBeforeOrEqualBatchStartMonth =
+        batchStartYear !== null &&
+        (selYear < batchStartYear || (selYear === batchStartYear && selMonth <= batchStartMonth));
+
+      if (isBeforeOrEqualBatchStartMonth) {
+        setStudentStatsMap((prev) => new Map(prev).set(userId, { ...EMPTY_PREV_STATS }));
+        return;
+      }
+
+      updateLoading("stats", true);
+      try {
+        const startDateStr = rawStart ? format(rawStart, "yyyy-MM-dd") : null;
+        const endDateStr = format(endOfMonth(subMonths(selectedMonth, 1)), "yyyy-MM-dd");
+        const stats = await newAttendanceService.getStudentAttendanceStats(
+          userId,
+          selectedBatch,
+          startDateStr,
+          endDateStr,
+        );
+        setStudentStatsMap((prev) => new Map(prev).set(userId, stats));
+      } catch (error) {
+        console.error("Error fetching single student stats:", error);
+        toast.error("Failed to fetch statistics");
+      } finally {
+        updateLoading("stats", false);
+      }
+    },
+    [selectedBatch, batches, selectedMonth, updateLoading],
+  );
+
+  const syncCurrentMonthStatsForUsers = useCallback(
+    (attendanceList, targetUserIds, holidaysOverride = holidays) => {
+      if (!selectedBatch || !selectedMonth) return;
+      const ids = Array.from(new Set(Array.isArray(targetUserIds) ? targetUserIds : [targetUserIds])).filter(Boolean);
+      if (ids.length === 0) return;
+
+      const yearMonthStr = format(selectedMonth, "yyyy-MM");
+      const studentLookup = new Map((students || []).map((s) => [s.userId, s]));
+
+      setCurrentMonthlyStatsMap((prev) => {
+        const next = new Map(prev);
+        ids.forEach((uid) => {
+          const stu = studentLookup.get(uid);
+          const enrollmentDate = !stu?.isTeacher ? stu?.enrollmentDate : null;
+          next.set(
+            uid,
+            computeUserMonthStats({
+              records: attendanceList,
+              userId: uid,
+              batchId: selectedBatch,
+              yearMonth: yearMonthStr,
+              holidaysMap: holidaysOverride,
+              enrollmentDate,
+            }),
+          );
+        });
+        return next;
+      });
+    },
+    [selectedBatch, selectedMonth, students, holidays],
+  );
+
+  const applyAttendanceMutationResult = useCallback(
+    async ({ updatedDocs = [], deletedIds = [], verifiedMeta = null } = {}) => {
+      const yearMonthStr = format(selectedMonth, "yyyy-MM");
+      const deletedSet = new Set(deletedIds);
+      const updatedMap = new Map(
+        (updatedDocs || []).filter((d) => d?.$id).map((d) => [d.$id, d]),
+      );
+
+      let nextAttendance = (newAttendanceRef.current || []).filter(
+        (att) => !deletedSet.has(att.$id) && !updatedMap.has(att.$id),
+      );
+      updatedDocs.forEach((doc) => {
+        if (doc?.$id && String(doc.date || "").startsWith(yearMonthStr)) {
+          nextAttendance.push(doc);
+        }
+      });
+      newAttendanceRef.current = nextAttendance;
+      setNewAttendance(nextAttendance);
+
+      if (deletedSet.size > 0 || updatedMap.size > 0) {
+        setPendingRequests((prev) =>
+          (prev || []).filter(
+            (req) => !deletedSet.has(req.$id) && !updatedMap.has(req.$id),
+          ),
+        );
+      }
+
+      const inMonthUsers = new Set();
+      const pastMonthUsers = new Set();
+
+      updatedDocs.forEach((doc) => {
+        if (!doc?.userId || !doc?.date) return;
+        const ym = String(doc.date).substring(0, 7);
+        if (ym === yearMonthStr) inMonthUsers.add(doc.userId);
+        else if (ym < yearMonthStr) pastMonthUsers.add(doc.userId);
+      });
+
+      (verifiedMeta || []).forEach((meta) => {
+        if (!meta?.userId || !meta?.date) return;
+        const ym = String(meta.date).substring(0, 7);
+        if (ym === yearMonthStr) inMonthUsers.add(meta.userId);
+        else if (ym < yearMonthStr) pastMonthUsers.add(meta.userId);
+      });
+
+      if (inMonthUsers.size > 0) {
+        syncCurrentMonthStatsForUsers(nextAttendance, Array.from(inMonthUsers));
+      }
+
+      if (pastMonthUsers.size === 1) {
+        await handleFetchSingleStudentStats(Array.from(pastMonthUsers)[0]);
+      } else if (pastMonthUsers.size > 1) {
+        fetchCacheRef.current.stats = null;
+        await fetchAttendanceAndStats(new AbortController().signal);
+      }
+    },
+    [selectedMonth, syncCurrentMonthStatsForUsers, handleFetchSingleStudentStats, fetchAttendanceAndStats],
+  );
+
+  // ─────────────────────────────────────────────────────────────────────────
   // Action: toggle a single attendance cell
   // ─────────────────────────────────────────────────────────────────────────
   const onAttendanceStatusChange = useCallback(
@@ -629,7 +828,9 @@ const AttendanceRegister = () => {
       setUpdatingAttendance((prev) => new Map(prev).set(key, true));
 
       try {
-        const matchingRecords = (newAttendance || []).filter(
+        const currentYearMonth = format(selectedMonth, "yyyy-MM");
+        const isCurrentMonthDate = String(date || "").startsWith(currentYearMonth);
+        const matchingRecords = (newAttendanceRef.current || []).filter(
           (att) => att.userId === userId && att.date === date,
         );
         const existingRecord = matchingRecords[0];
@@ -643,18 +844,21 @@ const AttendanceRegister = () => {
               await newAttendanceService.deleteMultipleAttendance(idsToDelete);
             }
             const deletedSet = new Set(idsToDelete);
-            setNewAttendance((prev) =>
-              (prev || []).filter((att) => !deletedSet.has(att.$id)),
+            const nextAttendance = (newAttendanceRef.current || []).filter(
+              (att) => !deletedSet.has(att.$id),
             );
+            newAttendanceRef.current = nextAttendance;
+            setNewAttendance(nextAttendance);
             setPendingRequests((prev) =>
               (prev || []).filter(
                 (req) => !deletedSet.has(req.$id) && !(req.userId === userId && req.date === date),
               ),
             );
-            // Refresh monthly summary after clear
-            fetchCacheRef.current.attendance = null;
-            fetchCacheRef.current.stats = null;
-            await fetchAttendanceAndStats(new AbortController().signal);
+            if (isCurrentMonthDate) {
+              syncCurrentMonthStatsForUsers(nextAttendance, userId);
+            } else if (String(date).substring(0, 7) < currentYearMonth) {
+              await handleFetchSingleStudentStats(userId);
+            }
             toast.success("Attendance cleared successfully");
           }
           return;
@@ -676,16 +880,27 @@ const AttendanceRegister = () => {
           ? await newAttendanceService.updateAttendance(existingRecord.$id, payload)
           : await newAttendanceService.createAttendance(payload);
 
-        // Merge updated record into local state
-        setNewAttendance((prev) => [
-          ...(prev || []).filter((att) => att.$id !== attendanceResponse.$id),
-          attendanceResponse,
-        ]);
-        setPendingRequests((prev) => (prev || []).filter((req) => req.$id !== attendanceResponse.$id && !(req.userId === userId && req.date === date)));
-        // Refresh monthly summary after update
-        fetchCacheRef.current.attendance = null;
-        fetchCacheRef.current.stats = null;
-        await fetchAttendanceAndStats(new AbortController().signal);
+        // Merge updated record & update monthly summary locally (zero extra GET refetches)
+        let nextAttendance = newAttendanceRef.current || [];
+        if (isCurrentMonthDate && attendanceResponse?.$id) {
+          nextAttendance = [
+            ...nextAttendance.filter((att) => att.$id !== attendanceResponse.$id),
+            attendanceResponse,
+          ];
+          newAttendanceRef.current = nextAttendance;
+          setNewAttendance(nextAttendance);
+          syncCurrentMonthStatsForUsers(nextAttendance, userId);
+        } else if (String(date).substring(0, 7) < currentYearMonth) {
+          await handleFetchSingleStudentStats(userId);
+        }
+
+        setPendingRequests((prev) =>
+          (prev || []).filter(
+            (req) =>
+              req.$id !== attendanceResponse?.$id &&
+              !(req.userId === userId && req.date === date),
+          ),
+        );
       } catch (error) {
         console.error("Error updating attendance:", error);
         toast.error("Failed to update attendance");
@@ -697,7 +912,7 @@ const AttendanceRegister = () => {
         });
       }
     },
-    [newAttendance, selectedBatch, batches, selectedMonth, fetchAttendanceAndStats],
+    [selectedBatch, batches, selectedMonth, user?.$id, syncCurrentMonthStatsForUsers, handleFetchSingleStudentStats],
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -740,26 +955,24 @@ const AttendanceRegister = () => {
           records,
         );
 
-        setNewAttendance((prev) => {
-          const successIds = new Set(response.success.map((r) => r.$id));
-          return [
-            ...(prev || []).filter((att) => !successIds.has(att.$id)),
-            ...response.success,
-          ];
-        });
+        const successDocs = response?.success || [];
+        const successIds = new Set(successDocs.map((r) => r.$id));
+        const nextAttendance = [
+          ...(newAttendanceRef.current || []).filter((att) => !successIds.has(att.$id)),
+          ...successDocs,
+        ];
+        newAttendanceRef.current = nextAttendance;
+        setNewAttendance(nextAttendance);
 
-        // Also update pending requests since batch marking clears them to VERIFIED
-        const savedUserIds = new Set(Object.keys(statuses));
+        // Update pending requests & current-month summary stats in-memory
+        const savedUserIds = Array.from(new Set(Object.keys(statuses)));
+        const savedUserSet = new Set(savedUserIds);
         setPendingRequests((prev) =>
           (prev || []).filter(
-            (req) => !(req.date === selectedDate && savedUserIds.has(req.userId)),
+            (req) => !(req.date === selectedDate && savedUserSet.has(req.userId)),
           ),
         );
-
-        // Invalidate stats cache so summary stats & previous month stats refresh
-        fetchCacheRef.current.stats = null;
-        setStudentStatsMap(new Map());
-        await fetchAttendanceAndStats(new AbortController().signal);
+        syncCurrentMonthStatsForUsers(nextAttendance, savedUserIds);
 
         handleCloseModal();
       } catch (error) {
@@ -767,7 +980,7 @@ const AttendanceRegister = () => {
         toast.error("Failed to save attendance");
       }
     },
-    [batches, selectedBatch, selectedDate, user?.$id, fetchAttendanceAndStats, holidays],
+    [batches, selectedBatch, selectedDate, user?.$id, holidays, syncCurrentMonthStatsForUsers],
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -782,15 +995,14 @@ const AttendanceRegister = () => {
         const holiday = holidays.get(date);
         const hId = holiday?.$id || holiday?.id || null;
         await holidayService.removeHoliday(hId, selectedBatch, date);
-        setHolidays((prev) => {
-          const next = new Map(prev);
-          next.delete(date);
-          return next;
-        });
+        const nextHolidays = new Map(holidays);
+        nextHolidays.delete(date);
+        setHolidays(nextHolidays);
 
-        fetchCacheRef.current.stats = null;
-        setStudentStatsMap(new Map());
-        await fetchAttendanceAndStats(new AbortController().signal);
+        const affectedUsers = Array.from(
+          new Set((newAttendanceRef.current || []).map((a) => a.userId).filter(Boolean)),
+        );
+        syncCurrentMonthStatsForUsers(newAttendanceRef.current || [], affectedUsers, nextHolidays);
 
         toast.success("Holiday removed successfully");
       } catch (error) {
@@ -800,7 +1012,7 @@ const AttendanceRegister = () => {
         updateLoading("holiday", false);
       }
     },
-    [holidays, selectedBatch, fetchAttendanceAndStats, updateLoading],
+    [holidays, selectedBatch, syncCurrentMonthStatsForUsers, updateLoading],
   );
 
   const handleAddHoliday = useCallback(
@@ -814,15 +1026,24 @@ const AttendanceRegister = () => {
         });
 
         // Filter out local attendance records for this date since backend cleared them
-        setNewAttendance((prev) =>
-          (prev || []).filter((att) => att.date !== date),
+        const affectedUsers = Array.from(
+          new Set(
+            (newAttendanceRef.current || [])
+              .filter((att) => att.date === date)
+              .map((att) => att.userId)
+              .filter(Boolean),
+          ),
         );
+        const nextAttendance = (newAttendanceRef.current || []).filter(
+          (att) => att.date !== date,
+        );
+        newAttendanceRef.current = nextAttendance;
+        setNewAttendance(nextAttendance);
+        setPendingRequests((prev) => (prev || []).filter((req) => req.date !== date));
 
-        setHolidays((prev) => new Map(prev).set(date, holidayRes));
-
-        fetchCacheRef.current.stats = null;
-        setStudentStatsMap(new Map());
-        await fetchAttendanceAndStats(new AbortController().signal);
+        const nextHolidays = new Map(holidays).set(date, holidayRes);
+        setHolidays(nextHolidays);
+        syncCurrentMonthStatsForUsers(nextAttendance, affectedUsers, nextHolidays);
 
         toast.success("Holiday added and attendance cleared successfully");
       } catch (error) {
@@ -832,7 +1053,7 @@ const AttendanceRegister = () => {
         updateLoading("holiday", false);
       }
     },
-    [selectedBatch, fetchAttendanceAndStats, updateLoading],
+    [selectedBatch, holidays, syncCurrentMonthStatsForUsers, updateLoading],
   );
 
   const handleClearDayAttendance = useCallback(
@@ -842,15 +1063,21 @@ const AttendanceRegister = () => {
       try {
         await newAttendanceService.clearDayAttendance(selectedBatch, date);
 
-        // Filter out local attendance records for this date since backend cleared them
-        setNewAttendance((prev) =>
-          (prev || []).filter((att) => att.date !== date),
+        const affectedUsers = Array.from(
+          new Set(
+            (newAttendanceRef.current || [])
+              .filter((att) => att.date === date)
+              .map((att) => att.userId)
+              .filter(Boolean),
+          ),
         );
-
-        fetchCacheRef.current.attendance = null;
-        fetchCacheRef.current.stats = null;
-        setStudentStatsMap(new Map());
-        await fetchAttendanceAndStats(new AbortController().signal);
+        const nextAttendance = (newAttendanceRef.current || []).filter(
+          (att) => att.date !== date,
+        );
+        newAttendanceRef.current = nextAttendance;
+        setNewAttendance(nextAttendance);
+        setPendingRequests((prev) => (prev || []).filter((req) => req.date !== date));
+        syncCurrentMonthStatsForUsers(nextAttendance, affectedUsers);
 
         toast.success(`Attendance cleared successfully for ${date}`);
       } catch (error) {
@@ -860,7 +1087,7 @@ const AttendanceRegister = () => {
         updateLoading("attendance", false);
       }
     },
-    [selectedBatch, fetchAttendanceAndStats, updateLoading],
+    [selectedBatch, syncCurrentMonthStatsForUsers, updateLoading],
   );
 
   const handleDeleteAttendanceDoc = useCallback(
@@ -870,11 +1097,10 @@ const AttendanceRegister = () => {
       setUpdatingAttendance((prev) => new Map(prev).set(key, true));
       try {
         await newAttendanceService.deleteAttendance(doc.$id);
-        setNewAttendance((prev) => (prev || []).filter((att) => att.$id !== doc.$id));
-        setPendingRequests((prev) => (prev || []).filter((req) => req.$id !== doc.$id));
-        fetchCacheRef.current.attendance = null;
-        fetchCacheRef.current.stats = null;
-        await fetchAttendanceAndStats(new AbortController().signal);
+        await applyAttendanceMutationResult({
+          deletedIds: [doc.$id],
+          verifiedMeta: [{ userId: doc.userId, date: doc.date }],
+        });
         toast.success(`Removed attendance record for ${doc.date}`);
       } catch (error) {
         console.error("Error removing attendance record:", error);
@@ -887,47 +1113,7 @@ const AttendanceRegister = () => {
         });
       }
     },
-    [fetchAttendanceAndStats],
-  );
-
-  const handleFetchSingleStudentStats = useCallback(
-    async (userId) => {
-      if (!selectedBatch || !batches.has(selectedBatch)) return;
-      const batch = batches.get(selectedBatch);
-
-      const rawStart = batch?.start_date ? toLocalDate(batch.start_date) : null;
-      const batchStartYear = rawStart ? rawStart.getFullYear() : null;
-      const batchStartMonth = rawStart ? rawStart.getMonth() : null;
-      const selYear = selectedMonth.getFullYear();
-      const selMonth = selectedMonth.getMonth();
-      const isBeforeOrEqualBatchStartMonth =
-        batchStartYear !== null &&
-        (selYear < batchStartYear || (selYear === batchStartYear && selMonth <= batchStartMonth));
-
-      if (isBeforeOrEqualBatchStartMonth) {
-        setStudentStatsMap((prev) => new Map(prev).set(userId, { ...EMPTY_PREV_STATS }));
-        return;
-      }
-
-      updateLoading("stats", true);
-      try {
-        const startDateStr = rawStart ? format(rawStart, "yyyy-MM-dd") : null;
-        const endDateStr = format(endOfMonth(subMonths(selectedMonth, 1)), "yyyy-MM-dd");
-        const stats = await newAttendanceService.getStudentAttendanceStats(
-          userId,
-          selectedBatch,
-          startDateStr,
-          endDateStr,
-        );
-        setStudentStatsMap((prev) => new Map(prev).set(userId, stats));
-      } catch (error) {
-        console.error("Error fetching single student stats:", error);
-        toast.error("Failed to fetch statistics");
-      } finally {
-        updateLoading("stats", false);
-      }
-    },
-    [selectedBatch, batches, selectedMonth, updateLoading],
+    [applyAttendanceMutationResult],
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1229,7 +1415,11 @@ const AttendanceRegister = () => {
           existingAttendance={newAttendance}
           selectedBatch={selectedBatch}
           teacherId={user?.$id}
-          onRefreshData={async () => {
+          onRefreshData={async (verifyResult = null) => {
+            if (Array.isArray(verifyResult?.records)) {
+              await applyAttendanceMutationResult({ updatedDocs: verifyResult.records });
+              return;
+            }
             fetchCacheRef.current.attendance = null;
             fetchCacheRef.current.stats = null;
             if (abortControllerRef.current) {
@@ -1286,7 +1476,11 @@ const AttendanceRegister = () => {
           students={students}
           holidays={holidays}
           currentMonth={selectedMonth}
-          onSuccess={async () => {
+          onSuccess={async (verifyResult = null) => {
+            if (Array.isArray(verifyResult?.records)) {
+              await applyAttendanceMutationResult({ updatedDocs: verifyResult.records });
+              return;
+            }
             fetchCacheRef.current.attendance = null;
             fetchCacheRef.current.stats = null;
             if (abortControllerRef.current) {

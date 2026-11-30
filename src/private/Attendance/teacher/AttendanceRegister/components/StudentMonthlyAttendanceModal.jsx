@@ -553,7 +553,7 @@ export const StudentMonthlyAttendanceModal = ({
         ? "SPECIAL"
         : null;
 
-      await newAttendanceService.verifyAttendanceRequests({
+      const verifyResult = await newAttendanceService.verifyAttendanceRequests({
         requests: [
           {
             documentId: rec.$id,
@@ -569,7 +569,7 @@ export const StudentMonthlyAttendanceModal = ({
 
       toast.success(`Approved attendance for ${rec.date} as ${badgeConf.label} (${badgeConf.code})!`);
       if (typeof onRefreshData === "function") {
-        await onRefreshData();
+        await onRefreshData(verifyResult);
       } else if (typeof onAttendanceStatusChange === "function") {
         onAttendanceStatusChange(student.userId, rec.date, finalStatus);
       }
@@ -594,7 +594,7 @@ export const StudentMonthlyAttendanceModal = ({
         leaveType: req.leaveType || null,
       }));
 
-      await newAttendanceService.verifyAttendanceRequests({
+      const verifyResult = await newAttendanceService.verifyAttendanceRequests({
         requests,
         teacherId: teacherId || student?.teacherId,
         batchId: selectedBatch || pendingRecords[0]?.batchId,
@@ -602,7 +602,7 @@ export const StudentMonthlyAttendanceModal = ({
 
       toast.success(`Approved all ${requests.length} pending attendance requests for ${student.userName || "student"}!`);
       if (typeof onRefreshData === "function") {
-        await onRefreshData();
+        await onRefreshData(verifyResult);
       } else if (typeof onAttendanceStatusChange === "function") {
         pendingRecords.forEach((r) => {
           onAttendanceStatusChange(student.userId, r.date, r.status || "present");
@@ -629,14 +629,14 @@ export const StudentMonthlyAttendanceModal = ({
           action: "REJECT",
           rejectionReason: reasonToUse,
         }));
-        await newAttendanceService.verifyAttendanceRequests({
+        const verifyResult = await newAttendanceService.verifyAttendanceRequests({
           requests,
           teacherId: teacherId || student?.teacherId,
           batchId: selectedBatch || pendingRecords[0]?.batchId,
         });
         toast.info(`Rejected ${requests.length} attendance request(s). Marked as Absent.`);
         if (typeof onRefreshData === "function") {
-          await onRefreshData();
+          await onRefreshData(verifyResult);
         } else if (typeof onAttendanceStatusChange === "function") {
           pendingRecords.forEach((r) => {
             onAttendanceStatusChange(student.userId, r.date, "absent");
@@ -644,7 +644,7 @@ export const StudentMonthlyAttendanceModal = ({
         }
       } else if (rejectingRecord || selectedRawRecord) {
         const target = rejectingRecord || selectedRawRecord;
-        await newAttendanceService.verifyAttendanceRequests({
+        const verifyResult = await newAttendanceService.verifyAttendanceRequests({
           requests: [
             {
               documentId: target.$id,
@@ -657,7 +657,7 @@ export const StudentMonthlyAttendanceModal = ({
         });
         toast.info(`Rejected request for ${target.date}. Marked as Absent.`);
         if (typeof onRefreshData === "function") {
-          await onRefreshData();
+          await onRefreshData(verifyResult);
         } else if (typeof onAttendanceStatusChange === "function") {
           onAttendanceStatusChange(student.userId, target.date, "absent");
         }

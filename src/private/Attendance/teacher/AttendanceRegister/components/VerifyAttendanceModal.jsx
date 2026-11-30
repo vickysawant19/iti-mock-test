@@ -335,7 +335,7 @@ export const VerifyAttendanceModal = ({
     if (!actionList || actionList.length === 0) return;
     setIsProcessing(true);
     try {
-      await newAttendanceService.verifyAttendanceRequests({
+      const verifyResult = await newAttendanceService.verifyAttendanceRequests({
         requests: actionList,
         teacherId,
         batchId,
@@ -360,7 +360,7 @@ export const VerifyAttendanceModal = ({
       setRejectionReasonText("");
 
       if (typeof onSuccess === "function") {
-        await onSuccess();
+        await onSuccess(verifyResult);
       }
       if (remainingCount === 0) {
         onClose();

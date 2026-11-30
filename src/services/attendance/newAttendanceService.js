@@ -503,16 +503,6 @@ class NewAttendanceService {
         return []; // Nothing to delete, return empty array immediately
       }
 
-      // Fetch records before deleting to get userId and batchId
-      const recordsToQuery = await this.database
-        .listRows({
-          databaseId: conf.databaseId,
-          tableId: conf.newAttendanceCollectionId,
-          queries: [Query.equal("$id", documentIds), Query.limit(100)],
-        })
-        .then((res) => res.rows || [])
-        .catch(() => []);
-
       const functions = appwriteService.getFunctions();
       const payload = JSON.stringify({
         action: "deleteMultipleAttendance",
