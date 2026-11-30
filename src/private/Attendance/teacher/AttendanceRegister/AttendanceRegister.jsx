@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import batchService from "@/services/batch/batchService";
 import batchStudentService from "@/services/batch/batchStudentService";
@@ -29,7 +30,7 @@ import StudentMonthlyAttendanceModal from "./components/StudentMonthlyAttendance
 import StudentManagementModal from "@/private/teacher/batch/view-batch/tabs/profiles/components/StudentManagementModal";
 import StatsDiscrepancyModal from "./components/StatsDiscrepancyModal";
 import VerifyAttendanceModal from "./components/VerifyAttendanceModal";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Flag, X } from "lucide-react";
 import { newAttendanceService } from "@/services/attendance/newAttendanceService";
 import holidayService from "@/services/attendance/holidaysService";
 import { attendanceTrackingService } from "@/services/attendance/attendanceTrackingService";
@@ -51,6 +52,36 @@ const toLocalDate = (iso) => {
 
 /** Return the first-of-month local Date for any date value. */
 const toMonthStart = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
+
+/** Parse a "yyyy-MM" query parameter into a first-of-month local Date, or null if invalid. */
+const parseMonthParam = (value) => {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) return null;
+  const [year, month] = value.split("-").map(Number);
+  if (month < 1 || month > 12) return null;
+  const parsed = new Date(year, month - 1, 1);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1
+  ) {
+    return null;
+  }
+  return parsed;
+};
+
+/** Empty cumulative stats shape shared by register table & student modal. */
+const EMPTY_PREV_STATS = {
+  workingDays: 0,
+  presentDays: 0,
+  rawPresentDays: 0,
+  totalPresent: 0,
+  absentDays: 0,
+  casualLeaves: 0,
+  sickLeaves: 0,
+  specialLeaves: 0,
+  onDutyLeaves: 0,
+  percentage: 0,
+};
 
 /** Stable cache key for batch+month combinations. */
 const cacheKey = (batchId, month) =>
@@ -84,16 +115,16 @@ const AttendanceRegister = () => {
 
   // ── Core state ───────────────────────────────────────────────────────────
   const [columnVisibility, setColumnVisibility] = useState(DEFAULT_VISIBILITY);
-  const [compactView, setCompactView] = useState(() => {
-    if (typeof window !== "undefined") {
-      return window.innerWidth < 1024;
-    }
-    return false;
-  });
+  const [compactView, setCompactView] = useState(true);
   const [batches,          setBatches]          = useState(new Map());
   const [selectedBatch,    setSelectedBatch]    = useState("");
   const [students,         setStudents]         = useState(null);
-  const [selectedMonth,    setSelectedMonth]    = useState(new Date());
+  const [searchParams,     setSearchParams]     = useSearchParams();
+  const monthParam = searchParams.get("month");
+  const selectedMonth = useMemo(
+    () => parseMonthParam(monthParam) || toMonthStart(new Date()),
+    [monthParam],
+  );
   const [holidays,         setHolidays]         = useState(new Map());
   const [newAttendance,    setNewAttendance]    = useState([]);
   const [studentStatsMap,  setStudentStatsMap]  = useState(new Map());
@@ -104,6 +135,8 @@ const AttendanceRegister = () => {
   const [isModalOpen,          setIsModalOpen]          = useState(false);
   const [selectedDate,         setSelectedDate]         = useState(null);
   const [selectedStudent,      setSelectedStudent]      = useState(null);
+  const [selectedStudentDate,  setSelectedStudentDate]  = useState(null);
+  const [activeStudentId,      setActiveStudentId]      = useState(null);
   const [updatingAttendance,   setUpdatingAttendance]   = useState(new Map());
 
   // ── Student Profile Modal State ──────────────────────────────────────────
@@ -161,6 +194,7 @@ const AttendanceRegister = () => {
 
   const handleOpenStudentProfile = useCallback((student) => {
     if (!student || student.isTeacher) return;
+    setActiveStudentId(student.userId);
     setSelectedProfileStudent(student);
     setViewProfileUserId(student.userId);
     setProfileTab("profile");
@@ -208,6 +242,79 @@ const AttendanceRegister = () => {
     });
     return map;
   }, [newAttendance]);
+
+  // ── Derived: duplicate & holiday entry flags for quick correction ────────
+  const attendanceFlagData = useMemo(() => {
+    const docsByUserDate = new Map();
+    const studentFlags = new Map();
+    const holidayFlagCounts = new Map();
+    const studentLookup = new Map((students || []).map((s) => [s.userId, s]));
+
+    (newAttendance || []).forEach((att) => {
+      if (!att?.userId || !att?.date) return;
+      let userMap = docsByUserDate.get(att.userId);
+      if (!userMap) {
+        userMap = new Map();
+        docsByUserDate.set(att.userId, userMap);
+      }
+      const list = userMap.get(att.date) || [];
+      list.push(att);
+      userMap.set(att.date, list);
+    });
+
+    docsByUserDate.forEach((dateMap, userId) => {
+      const stu = studentLookup.get(userId);
+      if (!stu) return;
+      const isTeacher = Boolean(stu.isTeacher);
+      const duplicateDates = new Set();
+      const holidayDates = new Set();
+
+      dateMap.forEach((docs, dateStr) => {
+        const isDuplicate = docs.length > 1;
+        const isHolidayEntry = !isTeacher && holidays.has(dateStr);
+
+        if (isDuplicate) duplicateDates.add(dateStr);
+        if (isHolidayEntry) {
+          holidayDates.add(dateStr);
+          holidayFlagCounts.set(
+            dateStr,
+            (holidayFlagCounts.get(dateStr) || 0) + docs.length,
+          );
+        }
+      });
+
+      if (duplicateDates.size > 0 || holidayDates.size > 0) {
+        const allFlagDates = [...new Set([...holidayDates, ...duplicateDates])].sort();
+        studentFlags.set(userId, {
+          userId,
+          student: stu,
+          duplicateDates,
+          holidayDates,
+          duplicateCount: duplicateDates.size,
+          holidayCount: holidayDates.size,
+          totalFlagDates: allFlagDates.length,
+          firstFlagDate: allFlagDates[0] || null,
+        });
+      }
+    });
+
+    let totalDuplicates = 0;
+    let totalHolidayEntries = 0;
+    studentFlags.forEach((f) => {
+      totalDuplicates += f.duplicateCount;
+      totalHolidayEntries += f.holidayCount;
+    });
+
+    return {
+      docsByUserDate,
+      studentFlags,
+      holidayFlagCounts,
+      flaggedStudents: [...studentFlags.values()],
+      totalDuplicates,
+      totalHolidayEntries,
+      hasFlags: studentFlags.size > 0,
+    };
+  }, [newAttendance, holidays, students]);
 
   // ── Derived: stable batch dates ──────────────────────────────────────────
   const { batchStartDate, rawBatchStartDate, batchEndDate, rawBatchEndDate } = useMemo(() => {
@@ -404,7 +511,6 @@ const AttendanceRegister = () => {
       const needsAttendance =
         fetchCacheRef.current.attendance !== currentKey;
       const needsStats   =
-        columnVisibility.previous &&
         fetchCacheRef.current.stats !== currentKey;
 
       if (!needsAttendance && !needsStats) return;
@@ -436,10 +542,6 @@ const AttendanceRegister = () => {
           fetchCacheRef.current.attendance = currentKey;
         }
 
-
-
-
-
         // ── Stats (previous months) ─────────────────────────────────────
         if (needsStats) {
           const rawStart = batch.start_date ? toLocalDate(batch.start_date) : null;
@@ -455,29 +557,43 @@ const AttendanceRegister = () => {
             (selYear < batchStartYear || (selYear === batchStartYear && selMonth <= batchStartMonth));
 
           if (isBeforeOrEqualBatchStartMonth) {
-            setStudentStatsMap(new Map());
+            const zeroMap = new Map();
+            studentIds.forEach((uid) => zeroMap.set(uid, { ...EMPTY_PREV_STATS }));
+            setStudentStatsMap(zeroMap);
             fetchCacheRef.current.stats = currentKey;
           } else {
             const yearMonthStr = `${selYear}-${String(selMonth + 1).padStart(2, "0")}`;
+            const batchStartYearMonth = rawStart
+              ? `${batchStartYear}-${String(batchStartMonth + 1).padStart(2, "0")}`
+              : null;
 
             let statsMap = await newAttendanceService.getBatchCumulativeMonthlyStats(
               selectedBatch,
-              yearMonthStr
+              yearMonthStr,
+              batchStartYearMonth
             );
 
             if (!statsMap || statsMap.size === 0) {
-              const endDate = endOfMonth(subMonths(selectedMonth, 1)).toISOString();
+              const startDateStr = rawStart ? format(rawStart, "yyyy-MM-dd") : null;
+              const endDateStr = format(endOfMonth(subMonths(selectedMonth, 1)), "yyyy-MM-dd");
               statsMap = await newAttendanceService.getBatchCumulativeStudentStats(
                 studentIds,
                 selectedBatch,
-                batch.start_date,
-                endDate
+                startDateStr,
+                endDateStr
               );
             }
 
             if (signal?.aborted) return;
 
-            setStudentStatsMap(statsMap || new Map());
+            const normalizedMap = new Map(statsMap || []);
+            studentIds.forEach((uid) => {
+              if (!normalizedMap.has(uid)) {
+                normalizedMap.set(uid, { ...EMPTY_PREV_STATS });
+              }
+            });
+
+            setStudentStatsMap(normalizedMap);
             fetchCacheRef.current.stats = currentKey;
           }
         }
@@ -493,10 +609,7 @@ const AttendanceRegister = () => {
         }
       }
     },
-    // FIX: columnVisibility.previous is the only visibility flag that
-    //      matters here; avoids recreating the callback on unrelated
-    //      column-toggle changes.
-    [selectedBatch, students, selectedMonth, batches, updateLoading, columnVisibility.previous],
+    [selectedBatch, students, selectedMonth, batches, updateLoading],
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -504,8 +617,10 @@ const AttendanceRegister = () => {
   // ─────────────────────────────────────────────────────────────────────────
   const onAttendanceStatusChange = useCallback(
     async (userId, date, newStatus) => {
+      const isClearAction =
+        newStatus === "clear" || newStatus === "undo" || newStatus === "none" || !newStatus;
       const todayStr = format(new Date(), "yyyy-MM-dd");
-      if (date > todayStr) {
+      if (!isClearAction && date > todayStr) {
         toast.error("Cannot mark attendance for future dates");
         return;
       }
@@ -514,15 +629,27 @@ const AttendanceRegister = () => {
       setUpdatingAttendance((prev) => new Map(prev).set(key, true));
 
       try {
-        const existingRecord = (newAttendance || []).find(
+        const matchingRecords = (newAttendance || []).filter(
           (att) => att.userId === userId && att.date === date,
         );
+        const existingRecord = matchingRecords[0];
 
-        if (newStatus === "clear" || newStatus === "undo" || newStatus === "none" || !newStatus) {
-          if (existingRecord) {
-            await newAttendanceService.deleteAttendance(existingRecord.$id);
+        if (isClearAction) {
+          if (matchingRecords.length > 0) {
+            const idsToDelete = matchingRecords.map((r) => r.$id).filter(Boolean);
+            if (idsToDelete.length === 1) {
+              await newAttendanceService.deleteAttendance(idsToDelete[0]);
+            } else if (idsToDelete.length > 1) {
+              await newAttendanceService.deleteMultipleAttendance(idsToDelete);
+            }
+            const deletedSet = new Set(idsToDelete);
             setNewAttendance((prev) =>
-              (prev || []).filter((att) => att.$id !== existingRecord.$id),
+              (prev || []).filter((att) => !deletedSet.has(att.$id)),
+            );
+            setPendingRequests((prev) =>
+              (prev || []).filter(
+                (req) => !deletedSet.has(req.$id) && !(req.userId === userId && req.date === date),
+              ),
             );
             // Refresh monthly summary after clear
             fetchCacheRef.current.attendance = null;
@@ -736,18 +863,61 @@ const AttendanceRegister = () => {
     [selectedBatch, fetchAttendanceAndStats, updateLoading],
   );
 
+  const handleDeleteAttendanceDoc = useCallback(
+    async (doc) => {
+      if (!doc?.$id) return;
+      const key = `${doc.userId}-${doc.date}`;
+      setUpdatingAttendance((prev) => new Map(prev).set(key, true));
+      try {
+        await newAttendanceService.deleteAttendance(doc.$id);
+        setNewAttendance((prev) => (prev || []).filter((att) => att.$id !== doc.$id));
+        setPendingRequests((prev) => (prev || []).filter((req) => req.$id !== doc.$id));
+        fetchCacheRef.current.attendance = null;
+        fetchCacheRef.current.stats = null;
+        await fetchAttendanceAndStats(new AbortController().signal);
+        toast.success(`Removed attendance record for ${doc.date}`);
+      } catch (error) {
+        console.error("Error removing attendance record:", error);
+        toast.error("Failed to remove attendance record");
+      } finally {
+        setUpdatingAttendance((prev) => {
+          const next = new Map(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [fetchAttendanceAndStats],
+  );
+
   const handleFetchSingleStudentStats = useCallback(
     async (userId) => {
       if (!selectedBatch || !batches.has(selectedBatch)) return;
       const batch = batches.get(selectedBatch);
 
+      const rawStart = batch?.start_date ? toLocalDate(batch.start_date) : null;
+      const batchStartYear = rawStart ? rawStart.getFullYear() : null;
+      const batchStartMonth = rawStart ? rawStart.getMonth() : null;
+      const selYear = selectedMonth.getFullYear();
+      const selMonth = selectedMonth.getMonth();
+      const isBeforeOrEqualBatchStartMonth =
+        batchStartYear !== null &&
+        (selYear < batchStartYear || (selYear === batchStartYear && selMonth <= batchStartMonth));
+
+      if (isBeforeOrEqualBatchStartMonth) {
+        setStudentStatsMap((prev) => new Map(prev).set(userId, { ...EMPTY_PREV_STATS }));
+        return;
+      }
+
       updateLoading("stats", true);
       try {
+        const startDateStr = rawStart ? format(rawStart, "yyyy-MM-dd") : null;
+        const endDateStr = format(endOfMonth(subMonths(selectedMonth, 1)), "yyyy-MM-dd");
         const stats = await newAttendanceService.getStudentAttendanceStats(
           userId,
           selectedBatch,
-          batch.start_date,
-          endOfMonth(subMonths(selectedMonth, 1)).toISOString(),
+          startDateStr,
+          endDateStr,
         );
         setStudentStatsMap((prev) => new Map(prev).set(userId, stats));
       } catch (error) {
@@ -765,8 +935,20 @@ const AttendanceRegister = () => {
   // ─────────────────────────────────────────────────────────────────────────
   const handleOpenModal         = useCallback((date)    => { setSelectedDate(date);    setIsModalOpen(true);  }, []);
   const handleCloseModal        = useCallback(()        => { setIsModalOpen(false);    setSelectedDate(null); }, []);
-  const handleOpenStudentModal  = useCallback((student) => setSelectedStudent(student), []);
-  const handleCloseStudentModal = useCallback(()        => setSelectedStudent(null),    []);
+  const handleOpenStudentModal  = useCallback((student, date = null) => {
+    if (student?.userId) {
+      setActiveStudentId(student.userId);
+    }
+    setSelectedStudent(student);
+    setSelectedStudentDate(date || null);
+  }, []);
+  const handleCloseStudentModal = useCallback(() => {
+    setSelectedStudent(null);
+    setSelectedStudentDate(null);
+  }, []);
+  const handleToggleSelectStudent = useCallback((userId) => {
+    setActiveStudentId((prev) => (prev === userId ? null : userId));
+  }, []);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Month navigation
@@ -776,30 +958,43 @@ const AttendanceRegister = () => {
     return batchEndDate || today;
   }, [batchEndDate]);
 
+  const updateMonthParam = useCallback(
+    (nextMonth, { replace = false } = {}) => {
+      const monthStr = format(toMonthStart(nextMonth), "yyyy-MM");
+      if (searchParams.get("month") === monthStr) return;
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("month", monthStr);
+          return next;
+        },
+        { replace },
+      );
+    },
+    [searchParams, setSearchParams],
+  );
+
   const handlePrevMonth = useCallback(() => {
-    setSelectedMonth((prev) => {
-      const next = subMonths(prev, 1);
-      if (batchStartDate && next < batchStartDate) return prev;
-      return next;
-    });
-  }, [batchStartDate]);
+    const next = toMonthStart(subMonths(selectedMonth, 1));
+    if (batchStartDate && next < batchStartDate) return;
+    updateMonthParam(next);
+  }, [selectedMonth, batchStartDate, updateMonthParam]);
 
   const handleNextMonth = useCallback(() => {
-    setSelectedMonth((prev) => {
-      const next = addMonths(prev, 1);
-      return next > maxMonth ? prev : next;
-    });
-  }, [maxMonth]);
+    const next = toMonthStart(addMonths(selectedMonth, 1));
+    if (next > maxMonth) return;
+    updateMonthParam(next);
+  }, [selectedMonth, maxMonth, updateMonthParam]);
 
   const handleMonthChange = useCallback(
     (event) => {
-      const [y, m] = event.target.value.split("-").map(Number);
-      const next   = new Date(y, m - 1, 1);
+      const next = parseMonthParam(event?.target?.value);
+      if (!next) return;
       if (batchStartDate && next < batchStartDate) return;
       if (next > maxMonth) return;
-      setSelectedMonth(next);
+      updateMonthParam(next);
     },
-    [batchStartDate, maxMonth],
+    [batchStartDate, maxMonth, updateMonthParam],
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -810,18 +1005,40 @@ const AttendanceRegister = () => {
   useEffect(() => {
     if (profile?.userId) fetchBatches();
   }, [profile?.userId, fetchBatches]);
+
+  // 2. Clean up invalid ?month= param or clamp selected month to batch bounds
+  useEffect(() => {
+    if (monthParam !== null && !parseMonthParam(monthParam)) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("month");
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [monthParam, setSearchParams]);
+
   useEffect(() => {
     if (!batchStartDate) return;
-    setSelectedMonth((prev) => {
-      if (prev < batchStartDate) return batchStartDate;
-      if (prev > maxMonth)       return maxMonth;
-      return prev;
-    });
-  }, [batchStartDate, maxMonth]);
+    if (batchStartDate > maxMonth) {
+      if (selectedMonth.getTime() !== batchStartDate.getTime()) {
+        updateMonthParam(batchStartDate, { replace: true });
+      }
+      return;
+    }
+    if (selectedMonth < batchStartDate) {
+      updateMonthParam(batchStartDate, { replace: true });
+    } else if (selectedMonth > maxMonth) {
+      updateMonthParam(maxMonth, { replace: true });
+    }
+  }, [batchStartDate, maxMonth, selectedMonth, updateMonthParam]);
 
   // 3. Fetch students + holidays when batch selection changes
   useEffect(() => {
     if (!selectedBatch) return;
+    setActiveStudentId(null);
     fetchStudentsAndHolidays();
     return () => abortControllerRef.current?.abort();
   }, [selectedBatch, fetchStudentsAndHolidays]);
@@ -844,7 +1061,7 @@ const AttendanceRegister = () => {
     const isTeacher =
       user?.labels?.includes("Teacher") || user?.labels?.includes("admin");
     return (
-      <div className="flex h-[calc(100dvh-4.5rem)] min-h-0 items-center justify-center overflow-hidden bg-slate-50 p-4 dark:bg-slate-950 md:p-6">
+      <div className="flex h-[calc(100dvh-3.25rem)] min-h-0 items-center justify-center overflow-hidden bg-slate-50 p-4 dark:bg-slate-950 md:p-6">
         <NoBatchTeacherView isTeacher={isTeacher} />
       </div>
     );
@@ -854,7 +1071,7 @@ const AttendanceRegister = () => {
   // Render
   // ─────────────────────────────────────────────────────────────────────────
   return (
-      <div className="flex h-[calc(100dvh-4.5rem)] min-h-0 min-w-0 flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="flex h-[calc(100dvh-3.25rem)] min-h-0 min-w-0 flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="mx-auto flex h-full min-h-0 min-w-0 w-full max-w-full flex-col">
         <AttendanceHeader
           selectedBatch={selectedBatch}
@@ -900,12 +1117,76 @@ const AttendanceRegister = () => {
           </div>
         )}
 
+        {/* Duplicate / Holiday Attendance Flag Banner */}
+        {attendanceFlagData.hasFlags && (
+          <div className="mx-3 sm:mx-4 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50/90 px-3 py-2 shadow-xs dark:border-rose-800/80 dark:bg-rose-950/40">
+            <div className="flex items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-200 flex-wrap">
+              <Flag className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span>
+                Flagged Entries in {format(selectedMonth, "MMM yyyy")}:
+              </span>
+              {attendanceFlagData.totalDuplicates > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-200/80 text-rose-950 border border-rose-300 dark:bg-rose-900 dark:text-rose-100 dark:border-rose-700">
+                  {attendanceFlagData.totalDuplicates} Duplicate {attendanceFlagData.totalDuplicates === 1 ? "Entry" : "Entries"}
+                </span>
+              )}
+              {attendanceFlagData.totalHolidayEntries > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-200/80 text-amber-950 border border-amber-300 dark:bg-amber-900 dark:text-amber-100 dark:border-amber-700">
+                  {attendanceFlagData.totalHolidayEntries} Holiday {attendanceFlagData.totalHolidayEntries === 1 ? "Entry" : "Entries"}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {attendanceFlagData.flaggedStudents.slice(0, 6).map((item) => {
+                const labelParts = [];
+                if (item.duplicateCount > 0) labelParts.push(`${item.duplicateCount} dup`);
+                if (item.holidayCount > 0) labelParts.push(`${item.holidayCount} hol`);
+                return (
+                  <button
+                    key={item.userId}
+                    type="button"
+                    onClick={() => handleOpenStudentModal(item.student, item.firstFlagDate)}
+                    className="px-2 py-1 rounded-lg bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 dark:bg-slate-900 dark:hover:bg-rose-950 dark:text-rose-200 dark:border-rose-800 text-[11px] font-bold transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                    title={`Open ${item.student?.userName || "student"} on flagged date ${item.firstFlagDate}`}
+                  >
+                    <Flag className="w-3 h-3 text-rose-600 dark:text-rose-400" />
+                    <span className="truncate max-w-[130px]">
+                      {item.student?.userName || "Student"}
+                    </span>
+                    <span className="text-[10px] font-mono opacity-80">
+                      ({labelParts.join(", ")})
+                    </span>
+                  </button>
+                );
+              })}
+              {attendanceFlagData.flaggedStudents.length > 6 && (
+                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                  +{attendanceFlagData.flaggedStudents.length - 6} more
+                </span>
+              )}
+              {activeStudentId && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStudentId(null)}
+                  className="ml-1 px-2 py-1 rounded-lg bg-slate-800 text-white text-[10px] font-bold hover:bg-slate-700 cursor-pointer flex items-center gap-1"
+                  title="Clear selected row highlight"
+                >
+                  <X className="w-3 h-3" /> Clear Row
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <AttendanceTable
           students={students}
           selectedMonth={selectedMonth}
           holidays={holidays}
           attendanceMap={newAttendanceMap}
           rawAttendanceMap={rawAttendanceMap}
+          attendanceFlagData={attendanceFlagData}
+          selectedStudentId={activeStudentId}
+          onToggleSelectStudent={handleToggleSelectStudent}
           currentMonthlyStatsMap={currentMonthlyStatsMap}
           calculatePreviousMonthsData={studentStatsMap}
           formatDate={format}
@@ -931,12 +1212,14 @@ const AttendanceRegister = () => {
           isOpen={!!selectedStudent}
           onClose={handleCloseStudentModal}
           student={selectedStudent}
+          initialDate={selectedStudentDate}
           selectedMonth={selectedMonth}
           attendanceMap={
             newAttendanceMap.get(selectedStudent?.userId) || new Map()
           }
           holidays={holidays}
           onAttendanceStatusChange={onAttendanceStatusChange}
+          onDeleteAttendanceDoc={handleDeleteAttendanceDoc}
           updatingAttendance={updatingAttendance}
           studentStats={studentStatsMap.get(selectedStudent?.userId)}
           onFetchStats={handleFetchSingleStudentStats}
@@ -1001,6 +1284,8 @@ const AttendanceRegister = () => {
           teacherId={user?.$id}
           pendingRequests={pendingRequests}
           students={students}
+          holidays={holidays}
+          currentMonth={selectedMonth}
           onSuccess={async () => {
             fetchCacheRef.current.attendance = null;
             fetchCacheRef.current.stats = null;

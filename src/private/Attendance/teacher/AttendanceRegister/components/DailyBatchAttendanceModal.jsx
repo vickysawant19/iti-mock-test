@@ -64,20 +64,28 @@ export const DailyBatchAttendanceModal = ({
   const [isMarkingHoliday, setIsMarkingHoliday] = useState(false);
   const [holidayReason, setHolidayReason] = useState("");
 
-  const safeStudents = useMemo(() => (Array.isArray(students) ? students : []), [students]);
+  const safeStudents = useMemo(
+    () => (Array.isArray(students) ? students : []),
+    [students],
+  );
 
   // Calculate annual leave quota per student
   const studentQuotas = useMemo(() => {
     const map = new Map();
     if (!safeStudents.length || !existingAttendance) return map;
-    const targetYear = date ? new Date(date).getFullYear() : new Date().getFullYear();
+    const targetYear = date
+      ? new Date(date).getFullYear()
+      : new Date().getFullYear();
 
     safeStudents.forEach((student) => {
       if (!student) return;
       const userRecords = (existingAttendance || []).filter(
-        (r) => r.userId === student.userId
+        (r) => r.userId === student.userId,
       );
-      const quota = attendanceTrackingService.calculateLeaveQuotas(userRecords, targetYear);
+      const quota = attendanceTrackingService.calculateLeaveQuotas(
+        userRecords,
+        targetYear,
+      );
       map.set(student.userId, quota);
     });
     return map;
@@ -95,7 +103,7 @@ export const DailyBatchAttendanceModal = ({
       safeStudents.forEach((student) => {
         if (!student) return;
         const record = (existingAttendance || []).filter(
-          (att) => att.userId === student.userId
+          (att) => att.userId === student.userId,
         );
         const dayRecord = record?.find((rec) => rec.date === date);
         let rawStatus = dayRecord?.attendanceStatus
@@ -116,7 +124,15 @@ export const DailyBatchAttendanceModal = ({
       }
       setHolidayReason("");
     }
-  }, [isOpen, safeStudents, date, existingAttendance, initialMode, isFuture, isExistingHoliday]);
+  }, [
+    isOpen,
+    safeStudents,
+    date,
+    existingAttendance,
+    initialMode,
+    isFuture,
+    isExistingHoliday,
+  ]);
 
   const handleStatusChange = (userId, targetStatus) => {
     setAttendanceStatuses((prev) => {
@@ -127,7 +143,8 @@ export const DailyBatchAttendanceModal = ({
   };
 
   const isBlockedByEnrollment = (student, targetDate) => {
-    if (!student || student.isTeacher || !student.enrollmentDate || !targetDate) return false;
+    if (!student || student.isTeacher || !student.enrollmentDate || !targetDate)
+      return false;
     try {
       const enrollStr = String(student.enrollmentDate).substring(0, 10);
       return targetDate < enrollStr;
@@ -143,7 +160,8 @@ export const DailyBatchAttendanceModal = ({
         const teacherStatuses = {};
         students.forEach((student) => {
           if (student.isTeacher) {
-            teacherStatuses[student.userId] = attendanceStatuses[student.userId];
+            teacherStatuses[student.userId] =
+              attendanceStatuses[student.userId];
           }
         });
         if (Object.keys(teacherStatuses).length > 0) {
@@ -222,45 +240,48 @@ export const DailyBatchAttendanceModal = ({
   const actualStudents = safeStudents.filter((s) => !s?.isTeacher);
   const teachersCount = safeStudents.filter((s) => s?.isTeacher).length;
 
-  const presentCount = Object.keys(attendanceStatuses).filter(
-    (userId) => {
-      const s = safeStudents.find((stud) => stud?.userId === userId);
-      return (
-        attendanceStatuses[userId] === "present" &&
-        !s?.isTeacher &&
-        !isBlockedByEnrollment(s, date)
-      );
-    }
-  ).length;
+  const presentCount = Object.keys(attendanceStatuses).filter((userId) => {
+    const s = safeStudents.find((stud) => stud?.userId === userId);
+    return (
+      attendanceStatuses[userId] === "present" &&
+      !s?.isTeacher &&
+      !isBlockedByEnrollment(s, date)
+    );
+  }).length;
 
-  const absentCount = Object.keys(attendanceStatuses).filter(
-    (userId) => {
-      const s = safeStudents.find((stud) => stud?.userId === userId);
-      return (
-        attendanceStatuses[userId] === "absent" &&
-        !s?.isTeacher &&
-        !isBlockedByEnrollment(s, date)
-      );
-    }
-  ).length;
+  const absentCount = Object.keys(attendanceStatuses).filter((userId) => {
+    const s = safeStudents.find((stud) => stud?.userId === userId);
+    return (
+      attendanceStatuses[userId] === "absent" &&
+      !s?.isTeacher &&
+      !isBlockedByEnrollment(s, date)
+    );
+  }).length;
 
-  const leaveCount = Object.keys(attendanceStatuses).filter(
-    (userId) => {
-      const s = safeStudents.find((stud) => stud?.userId === userId);
-      return (
-        ["casual", "sick", "special", "on_duty", "leave", "cl", "sl", "spl", "od"].includes(
-          attendanceStatuses[userId]
-        ) &&
-        !s?.isTeacher &&
-        !isBlockedByEnrollment(s, date)
-      );
-    }
-  ).length;
+  const leaveCount = Object.keys(attendanceStatuses).filter((userId) => {
+    const s = safeStudents.find((stud) => stud?.userId === userId);
+    return (
+      [
+        "casual",
+        "sick",
+        "special",
+        "on_duty",
+        "leave",
+        "cl",
+        "sl",
+        "spl",
+        "od",
+      ].includes(attendanceStatuses[userId]) &&
+      !s?.isTeacher &&
+      !isBlockedByEnrollment(s, date)
+    );
+  }).length;
 
   const clCount = Object.keys(attendanceStatuses).filter((userId) => {
     const s = safeStudents.find((stud) => stud?.userId === userId);
     return (
-      (attendanceStatuses[userId] === "casual" || attendanceStatuses[userId] === "cl") &&
+      (attendanceStatuses[userId] === "casual" ||
+        attendanceStatuses[userId] === "cl") &&
       !s?.isTeacher &&
       !isBlockedByEnrollment(s, date)
     );
@@ -269,7 +290,8 @@ export const DailyBatchAttendanceModal = ({
   const slCount = Object.keys(attendanceStatuses).filter((userId) => {
     const s = safeStudents.find((stud) => stud?.userId === userId);
     return (
-      (attendanceStatuses[userId] === "sick" || attendanceStatuses[userId] === "sl") &&
+      (attendanceStatuses[userId] === "sick" ||
+        attendanceStatuses[userId] === "sl") &&
       !s?.isTeacher &&
       !isBlockedByEnrollment(s, date)
     );
@@ -278,7 +300,8 @@ export const DailyBatchAttendanceModal = ({
   const splCount = Object.keys(attendanceStatuses).filter((userId) => {
     const s = safeStudents.find((stud) => stud?.userId === userId);
     return (
-      (attendanceStatuses[userId] === "special" || attendanceStatuses[userId] === "spl") &&
+      (attendanceStatuses[userId] === "special" ||
+        attendanceStatuses[userId] === "spl") &&
       !s?.isTeacher &&
       !isBlockedByEnrollment(s, date)
     );
@@ -287,13 +310,16 @@ export const DailyBatchAttendanceModal = ({
   const odCount = Object.keys(attendanceStatuses).filter((userId) => {
     const s = safeStudents.find((stud) => stud?.userId === userId);
     return (
-      (attendanceStatuses[userId] === "on_duty" || attendanceStatuses[userId] === "od") &&
+      (attendanceStatuses[userId] === "on_duty" ||
+        attendanceStatuses[userId] === "od") &&
       !s?.isTeacher &&
       !isBlockedByEnrollment(s, date)
     );
   }).length;
 
-  const notEnrolledCount = actualStudents.filter((s) => isBlockedByEnrollment(s, date)).length;
+  const notEnrolledCount = actualStudents.filter((s) =>
+    isBlockedByEnrollment(s, date),
+  ).length;
 
   const filteredStudents = useMemo(() => {
     return safeStudents
@@ -320,14 +346,27 @@ export const DailyBatchAttendanceModal = ({
         if (filter === "absent") return status === "absent" && !isBlocked;
         if (filter === "leave") {
           return (
-            ["casual", "sick", "special", "on_duty", "leave", "cl", "sl", "spl", "od"].includes(status) &&
-            !isBlocked
+            [
+              "casual",
+              "sick",
+              "special",
+              "on_duty",
+              "leave",
+              "cl",
+              "sl",
+              "spl",
+              "od",
+            ].includes(status) && !isBlocked
           );
         }
-        if (filter === "casual") return (status === "casual" || status === "cl") && !isBlocked;
-        if (filter === "sick") return (status === "sick" || status === "sl") && !isBlocked;
-        if (filter === "special") return (status === "special" || status === "spl") && !isBlocked;
-        if (filter === "on_duty") return (status === "on_duty" || status === "od") && !isBlocked;
+        if (filter === "casual")
+          return (status === "casual" || status === "cl") && !isBlocked;
+        if (filter === "sick")
+          return (status === "sick" || status === "sl") && !isBlocked;
+        if (filter === "special")
+          return (status === "special" || status === "spl") && !isBlocked;
+        if (filter === "on_duty")
+          return (status === "on_duty" || status === "od") && !isBlocked;
         if (filter === "not_enrolled") return isBlocked;
 
         return true;
@@ -336,7 +375,10 @@ export const DailyBatchAttendanceModal = ({
         if (sortBy === "id_asc") {
           const idA = String(a.studentId || a.rollNo || "");
           const idB = String(b.studentId || b.rollNo || "");
-          return idA.localeCompare(idB, undefined, { numeric: true, sensitivity: "base" });
+          return idA.localeCompare(idB, undefined, {
+            numeric: true,
+            sensitivity: "base",
+          });
         }
         if (sortBy === "name_asc") {
           return (a.userName || "").localeCompare(b.userName || "");
@@ -351,7 +393,15 @@ export const DailyBatchAttendanceModal = ({
         }
         return 0;
       });
-  }, [safeStudents, attendanceStatuses, filter, roleFilter, searchQuery, sortBy, date]);
+  }, [
+    safeStudents,
+    attendanceStatuses,
+    filter,
+    roleFilter,
+    searchQuery,
+    sortBy,
+    date,
+  ]);
 
   const teachersList = filteredStudents.filter((s) => s?.isTeacher);
   const studentsList = filteredStudents.filter((s) => !s?.isTeacher);
@@ -376,7 +426,6 @@ export const DailyBatchAttendanceModal = ({
     setAttendanceStatuses(newStatuses);
   };
 
-
   const showHolidayInput = isMarkingHoliday && !isExistingHoliday;
   const showAttendanceList = !isExistingHoliday && !isMarkingHoliday;
   const showExistingHolidayView = isExistingHoliday;
@@ -394,7 +443,9 @@ export const DailyBatchAttendanceModal = ({
       isSlSpellsExceeded: false,
     };
 
-    const dayRecord = (existingAttendance || []).find((r) => r.userId === student.userId && r.date === date);
+    const dayRecord = (existingAttendance || []).find(
+      (r) => r.userId === student.userId && r.date === date,
+    );
     const isPending = dayRecord?.verificationStatus === "PENDING";
 
     return (
@@ -404,10 +455,10 @@ export const DailyBatchAttendanceModal = ({
           isPending
             ? "border-amber-400 bg-amber-50/40 dark:border-amber-700 dark:bg-amber-950/20"
             : student.isTeacher
-            ? "border-l-4 border-l-purple-500 border-slate-200 dark:border-slate-800"
-            : isBlocked
-            ? "opacity-60 bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800"
-            : "border-slate-200 dark:border-slate-800"
+              ? "border-l-4 border-l-purple-500 border-slate-200 dark:border-slate-800"
+              : isBlocked
+                ? "opacity-60 bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800"
+                : "border-slate-200 dark:border-slate-800"
         }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -448,14 +499,18 @@ export const DailyBatchAttendanceModal = ({
               </p>
 
               {/* Leave Quotas Badge Row */}
-              {!isBlocked && <StudentLeaveQuotaBadges quota={quota} className="mt-1" />}
+              {!isBlocked && (
+                <StudentLeaveQuotaBadges quota={quota} className="mt-1" />
+              )}
 
               {/* Pending Request Indicator */}
               {isPending && dayRecord && (
                 <div className="mt-1.5 flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-100/80 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-[10px] text-amber-900 dark:text-amber-200">
                   <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400 animate-pulse shrink-0" />
                   <span className="font-bold">
-                    Student Requested {dayRecord.leaveType || (String(dayRecord.status || "").toUpperCase())}
+                    Student Requested{" "}
+                    {dayRecord.leaveType ||
+                      String(dayRecord.status || "").toUpperCase()}
                     {dayRecord.remarks ? `: "${dayRecord.remarks}"` : ""}
                   </span>
                 </div>
@@ -470,102 +525,107 @@ export const DailyBatchAttendanceModal = ({
                 className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 border border-slate-200 dark:border-slate-700 flex items-center gap-1 select-none"
                 title={`Enrolled on ${String(student.enrollmentDate).substring(0, 10)}`}
               >
-                <span className="font-extrabold text-slate-400">X</span> Not Enrolled Yet
+                <span className="font-extrabold text-slate-400">X</span> Not
+                Enrolled Yet
               </span>
             ) : (
               <>
-            {/* Present */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(student.userId, "present")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-                currentStatus === "present"
-                  ? "bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-700 dark:border-emerald-700 shadow-sm scale-105"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
-              }`}
-            >
-              Present
-            </button>
+                {/* Present */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(student.userId, "present")}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                    currentStatus === "present"
+                      ? "bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-700 dark:border-emerald-700 shadow-sm scale-105"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
+                  }`}
+                >
+                  Present
+                </button>
 
-            {/* Absent */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(student.userId, "absent")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-                currentStatus === "absent"
-                  ? "bg-rose-600 text-white border-rose-600 dark:bg-rose-700 dark:border-rose-700 shadow-sm scale-105"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
-              }`}
-            >
-              Absent
-            </button>
+                {/* Absent */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(student.userId, "absent")}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                    currentStatus === "absent"
+                      ? "bg-rose-600 text-white border-rose-600 dark:bg-rose-700 dark:border-rose-700 shadow-sm scale-105"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
+                  }`}
+                >
+                  Absent
+                </button>
 
-            {/* Casual Leave (CL) */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(student.userId, "casual")}
-              title={quota.isClExceeded ? "Warning: CL Quota Exceeded (12/yr)" : "Casual Leave"}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border flex items-center gap-1 ${
-                currentStatus === "casual" || currentStatus === "cl"
-                  ? "bg-amber-500 text-white border-amber-500 dark:bg-amber-600 dark:border-amber-600 shadow-sm scale-105"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
-              }`}
-            >
-              <span>CL</span>
-              {quota.isClExceeded && (
-                <AlertCircle className="w-3 h-3 text-rose-300" />
-              )}
-            </button>
+                {/* Casual Leave (CL) */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(student.userId, "casual")}
+                  title={
+                    quota.isClExceeded
+                      ? "Warning: CL Quota Exceeded (12/yr)"
+                      : "Casual Leave"
+                  }
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border flex items-center gap-1 ${
+                    currentStatus === "casual" || currentStatus === "cl"
+                      ? "bg-amber-500 text-white border-amber-500 dark:bg-amber-600 dark:border-amber-600 shadow-sm scale-105"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
+                  }`}
+                >
+                  <span>CL</span>
+                  {quota.isClExceeded && (
+                    <AlertCircle className="w-3 h-3 text-rose-300" />
+                  )}
+                </button>
 
-            {/* Sick Leave (SL) */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(student.userId, "sick")}
-              title={
-                quota.isSlDaysExceeded || quota.isSlSpellsExceeded
-                  ? "Warning: SL Limit/Spell Exceeded (15d / 2 spells)"
-                  : "Sick Leave"
-              }
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border flex items-center gap-1 ${
-                currentStatus === "sick" || currentStatus === "sl"
-                  ? "bg-sky-600 text-white border-sky-600 dark:bg-sky-700 dark:border-sky-700 shadow-sm scale-105"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
-              }`}
-            >
-              <span>SL</span>
-              {(quota.isSlDaysExceeded || quota.isSlSpellsExceeded) && (
-                <AlertCircle className="w-3 h-3 text-rose-300" />
-              )}
-            </button>
+                {/* Sick Leave (SL) */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(student.userId, "sick")}
+                  title={
+                    quota.isSlDaysExceeded || quota.isSlSpellsExceeded
+                      ? "Warning: SL Limit/Spell Exceeded (15d / 2 spells)"
+                      : "Sick Leave"
+                  }
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border flex items-center gap-1 ${
+                    currentStatus === "sick" || currentStatus === "sl"
+                      ? "bg-sky-600 text-white border-sky-600 dark:bg-sky-700 dark:border-sky-700 shadow-sm scale-105"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
+                  }`}
+                >
+                  <span>SL</span>
+                  {(quota.isSlDaysExceeded || quota.isSlSpellsExceeded) && (
+                    <AlertCircle className="w-3 h-3 text-rose-300" />
+                  )}
+                </button>
 
-            {/* Special Leave (SPL) */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(student.userId, "special")}
-              title="Special Leave (Not counted against quota)"
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-                currentStatus === "special" || currentStatus === "spl"
-                  ? "bg-purple-600 text-white border-purple-600 dark:bg-purple-700 dark:border-purple-700 shadow-sm scale-105"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
-              }`}
-            >
-              SPL
-            </button>
+                {/* Special Leave (SPL) */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(student.userId, "special")}
+                  title="Special Leave (Not counted against quota)"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                    currentStatus === "special" || currentStatus === "spl"
+                      ? "bg-purple-600 text-white border-purple-600 dark:bg-purple-700 dark:border-purple-700 shadow-sm scale-105"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
+                  }`}
+                >
+                  SPL
+                </button>
 
-            {/* On Duty (OD) */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(student.userId, "on_duty")}
-              title="On Duty Leave"
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-                currentStatus === "on_duty" || currentStatus === "od"
-                  ? "bg-teal-600 text-white border-teal-600 dark:bg-teal-700 dark:border-teal-700 shadow-sm scale-105"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
-              }`}
-            >
-              OD
-            </button>
-            </>
+                {/* On Duty (OD) */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(student.userId, "on_duty")}
+                  title="On Duty Leave"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                    currentStatus === "on_duty" || currentStatus === "od"
+                      ? "bg-teal-600 text-white border-teal-600 dark:bg-teal-700 dark:border-teal-700 shadow-sm scale-105"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:border-slate-700"
+                  }`}
+                >
+                  OD
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -578,7 +638,6 @@ export const DailyBatchAttendanceModal = ({
   return (
     <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-center p-4 animate-fadeIn dark:bg-opacity-80">
       <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80 dark:border-slate-800">
-        
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-4 py-3 dark:from-indigo-800 dark:to-purple-800">
           <div className="flex items-center justify-between">
@@ -587,10 +646,19 @@ export const DailyBatchAttendanceModal = ({
                 {isExistingHoliday || isMarkingHoliday ? (
                   <>
                     <Palmtree className="w-5 h-5" />
-                    {isExistingHoliday ? "Holiday Details" : "Set Holiday"}
+                    <span>
+                      {isExistingHoliday
+                        ? "Holiday Spotlight"
+                        : "Plan Campus Holiday"}
+                    </span>
                   </>
                 ) : (
-                  "Mark Daily Batch Attendance"
+                  <>
+                    <span>Daily Roll Call</span>
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider rounded-full bg-white/20 text-white border border-white/25">
+                      Whole Batch
+                    </span>
+                  </>
                 )}
               </h2>
               <p className="text-indigo-100 text-xs dark:text-indigo-200 flex items-center gap-1 mt-1">
@@ -662,7 +730,6 @@ export const DailyBatchAttendanceModal = ({
 
             {/* Enhanced Filters & Search Toolbar */}
             <div className="px-4 py-3 border-b dark:border-slate-800 bg-slate-50 dark:bg-slate-800/90 space-y-2.5">
-              
               {/* Row 1: Live Search + Role Selector + Sort Dropdown */}
               <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
                 {/* Search input */}
@@ -695,9 +762,13 @@ export const DailyBatchAttendanceModal = ({
                     className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 outline-none cursor-pointer"
                   >
                     <option value="all">All Members ({students.length})</option>
-                    <option value="students">Students ({actualStudents.length})</option>
+                    <option value="students">
+                      Students ({actualStudents.length})
+                    </option>
                     {teachersCount > 0 && (
-                      <option value="teachers">Instructors ({teachersCount})</option>
+                      <option value="teachers">
+                        Instructors ({teachersCount})
+                      </option>
                     )}
                   </select>
 
@@ -714,7 +785,10 @@ export const DailyBatchAttendanceModal = ({
                   </select>
 
                   {/* Reset Filters button if any active */}
-                  {(filter !== "all" || searchQuery || roleFilter !== "all" || sortBy !== "id_asc") && (
+                  {(filter !== "all" ||
+                    searchQuery ||
+                    roleFilter !== "all" ||
+                    sortBy !== "id_asc") && (
                     <button
                       type="button"
                       onClick={() => {
@@ -894,7 +968,8 @@ export const DailyBatchAttendanceModal = ({
                   <div className="flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                     <p className="text-xs text-rose-900 dark:text-rose-200 font-medium">
-                      Are you sure you want to clear all attendance records for {formatDate(date)}?
+                      Are you sure you want to clear all attendance records for{" "}
+                      {formatDate(date)}?
                     </p>
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -928,7 +1003,6 @@ export const DailyBatchAttendanceModal = ({
 
         {/* Main Content Body */}
         <div className="flex-1 overflow-y-auto px-4 py-3 relative">
-          
           {/* VIEW 1: Existing Holiday */}
           {showExistingHolidayView && (
             <div className="space-y-6">
@@ -940,9 +1014,10 @@ export const DailyBatchAttendanceModal = ({
                   Holiday Marked
                 </h3>
                 <p className="text-slate-500 dark:text-slate-400 max-w-md text-xs mb-3">
-                  This date is currently marked as a holiday. Students are exempted.
+                  This date is currently marked as a holiday. Students are
+                  exempted.
                 </p>
-                
+
                 {typeof holidays.get === "function" && holidays.get(date) && (
                   <div className="bg-amber-50 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-700 px-4 py-2 rounded-lg mb-4">
                     <p className="text-amber-800 dark:text-amber-200 text-sm font-medium">
@@ -996,20 +1071,22 @@ export const DailyBatchAttendanceModal = ({
                     : "This will mark all students as exempted for today."}
                 </p>
                 <div className="flex flex-wrap gap-1.5 mb-2">
-                  {["Sunday", "Second Saturday", "Fourth Saturday"].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setHolidayReason(preset)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-all active:scale-95 ${
-                        holidayReason === preset
-                          ? "bg-amber-500 text-white border-amber-500"
-                          : "bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900"
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
+                  {["Sunday", "Second Saturday", "Fourth Saturday"].map(
+                    (preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setHolidayReason(preset)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-all active:scale-95 ${
+                          holidayReason === preset
+                            ? "bg-amber-500 text-white border-amber-500"
+                            : "bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ),
+                  )}
                 </div>
                 <textarea
                   value={holidayReason}
@@ -1067,9 +1144,12 @@ export const DailyBatchAttendanceModal = ({
                     No members match your filter criteria.
                   </p>
                   <p className="text-xs text-slate-400 max-w-xs">
-                    Try adjusting your search query or selecting a different status filter.
+                    Try adjusting your search query or selecting a different
+                    status filter.
                   </p>
-                  {(filter !== "all" || searchQuery || roleFilter !== "all") && (
+                  {(filter !== "all" ||
+                    searchQuery ||
+                    roleFilter !== "all") && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1126,8 +1206,8 @@ export const DailyBatchAttendanceModal = ({
                       {isExistingHoliday
                         ? "Save Teacher Attendance"
                         : isMarkingHoliday || isFuture
-                        ? "Save Holiday"
-                        : "Save Attendance"}
+                          ? "Save Holiday"
+                          : "Save Attendance"}
                     </span>
                   </>
                 )}

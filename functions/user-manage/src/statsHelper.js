@@ -2,7 +2,9 @@ import { ID, Query } from 'node-appwrite';
 import { createHash } from 'crypto';
 
 export const generateShortStatId = (userId, batchId, suffix = '') => {
-  const raw = suffix ? `${userId}_${batchId}_${suffix}` : `${userId}_${batchId}`;
+  const raw = suffix
+    ? `${userId}_${batchId}_${suffix}`
+    : `${userId}_${batchId}`;
   return createHash('md5').update(raw).digest('hex'); // 32 chars (Appwrite max limit is 36 chars)
 };
 
@@ -21,7 +23,63 @@ export const cleanDocumentData = (doc) => {
   return clean;
 };
 
-export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR_COLLECTION, collectionIdOrDocs, documentsOrLog, maybeLog) => {
+const isUniqueConflictError = (err) =>
+  err?.code === 409 ||
+  err?.type === 'document_already_exists' ||
+  err?.type === 'row_already_exists' ||
+  /already exists|duplicate|unique/i.test(err?.message || '');
+
+const findConflictingRowId = async (tablesDB, DB_ID, collectionId, data) => {
+  if (!tablesDB || !data) return null;
+  let queries = null;
+  if (
+    collectionId === 'newAttendance' &&
+    data.userId &&
+    data.batchId &&
+    data.date
+  ) {
+    queries = [
+      Query.equal('userId', data.userId),
+      Query.equal('batchId', data.batchId),
+      Query.equal('date', data.date),
+      Query.limit(1),
+    ];
+  } else if (
+    collectionId === 'monthlyAttendanceStats' &&
+    data.userId &&
+    data.batchId &&
+    data.yearMonth
+  ) {
+    queries = [
+      Query.equal('userId', data.userId),
+      Query.equal('batchId', data.batchId),
+      Query.equal('yearMonth', data.yearMonth),
+      Query.limit(1),
+    ];
+  }
+  if (!queries) return null;
+
+  try {
+    const res = await tablesDB.listRows({
+      databaseId: DB_ID,
+      tableId: collectionId,
+      queries,
+    });
+    const rows = res?.rows || res?.documents || [];
+    return rows[0]?.$id || null;
+  } catch {
+    return null;
+  }
+};
+
+export const bulkUpsertDocuments = async (
+  tablesDB,
+  DB_ID_OR_DATABASES,
+  DB_ID_OR_COLLECTION,
+  collectionIdOrDocs,
+  documentsOrLog,
+  maybeLog
+) => {
   // Support both (tablesDB, DB_ID, collectionId, documents, log) and legacy (tablesDB, databases, DB_ID, collectionId, documents, log)
   let DB_ID, collectionId, documents, log;
   if (typeof collectionIdOrDocs === 'string') {
@@ -64,13 +122,18 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
           tableId: collectionId,
           rows: chunk,
         });
-        const rows = res?.rows || res?.documents || (Array.isArray(res) ? res : chunk);
+        const rows =
+          res?.rows || res?.documents || (Array.isArray(res) ? res : chunk);
         savedDocs.push(...rows);
       }
-      logger(`[bulkUpsert:${collectionId}] Native tablesDB.upsertRows saved ${savedDocs.length} items in ${Date.now() - t0}ms`);
+      logger(
+        `[bulkUpsert:${collectionId}] Native tablesDB.upsertRows saved ${savedDocs.length} items in ${Date.now() - t0}ms`
+      );
       return savedDocs;
     } catch (bulkErr) {
-      logger(`[bulkUpsert:${collectionId}] tablesDB.upsertRows notice: ${bulkErr.message}, running optimized parallel writes...`);
+      logger(
+        `[bulkUpsert:${collectionId}] tablesDB.upsertRows notice: ${bulkErr.message}, running optimized parallel writes...`
+      );
     }
   }
 
@@ -85,10 +148,7 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
         const existingDocs = await tablesDB.listRows({
           databaseId: DB_ID,
           tableId: collectionId,
-          queries: [
-            Query.equal('$id', chunkIds),
-            Query.limit(100),
-          ]
+          queries: [Query.equal('$id', chunkIds), Query.limit(100)],
         });
         const rows = existingDocs.rows || existingDocs.documents || [];
         rows.forEach((doc) => existingIds.add(doc.$id));
@@ -104,7 +164,10 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
   sanitizedDocs.forEach((doc) => {
     const { $id, $permissions, ...data } = doc;
     const targetId = $id || ID.unique();
-    const permissions = Array.isArray($permissions) && $permissions.length > 0 ? $permissions : undefined;
+    const permissions =
+      Array.isArray($permissions) && $permissions.length > 0
+        ? $permissions
+        : undefined;
 
     if (existingIds.has(targetId)) {
       toUpdate.push({ targetId, data, permissions });
@@ -113,7 +176,9 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
     }
   });
 
-  logger(`[bulkUpsert:${collectionId}] ${sanitizedDocs.length} items (${toCreate.length} create, ${toUpdate.length} update), idCheck took ${Date.now() - t0}ms`);
+  logger(
+    `[bulkUpsert:${collectionId}] ${sanitizedDocs.length} items (${toCreate.length} create, ${toUpdate.length} update), idCheck took ${Date.now() - t0}ms`
+  );
 
   const CONCURRENCY = 20;
   const savedResults = [];
@@ -121,37 +186,10 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
   const runConcurrentBatch = async (items, isCreate) => {
     for (let i = 0; i < items.length; i += CONCURRENCY) {
       const chunk = items.slice(i, i + CONCURRENCY);
-      const chunkPromises = chunk.map(async ({ targetId, data, permissions }) => {
-        try {
-          if (isCreate) {
-            return await tablesDB.createRow({
-              databaseId: DB_ID,
-              tableId: collectionId,
-              rowId: targetId,
-              data,
-              permissions,
-            });
-          } else {
-            return await tablesDB.updateRow({
-              databaseId: DB_ID,
-              tableId: collectionId,
-              rowId: targetId,
-              data,
-              permissions,
-            });
-          }
-        } catch (err) {
-          logger(`[bulkUpsert:${collectionId}] Item write failed (${err.message}), attempting recovery...`);
+      const chunkPromises = chunk.map(
+        async ({ targetId, data, permissions }) => {
           try {
             if (isCreate) {
-              return await tablesDB.updateRow({
-                databaseId: DB_ID,
-                tableId: collectionId,
-                rowId: targetId,
-                data,
-                permissions,
-              });
-            } else {
               return await tablesDB.createRow({
                 databaseId: DB_ID,
                 tableId: collectionId,
@@ -159,13 +197,58 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
                 data,
                 permissions,
               });
+            } else {
+              return await tablesDB.updateRow({
+                databaseId: DB_ID,
+                tableId: collectionId,
+                rowId: targetId,
+                data,
+                permissions,
+              });
             }
-          } catch (retryErr) {
-            logger(`[bulkUpsert:${collectionId}] Recovery failed on doc ${targetId}: ${retryErr.message}`);
-            return null;
+          } catch (err) {
+            logger(
+              `[bulkUpsert:${collectionId}] Item write failed (${err.message}), attempting recovery...`
+            );
+            try {
+              if (isCreate) {
+                let resolvedId = targetId;
+                if (isUniqueConflictError(err)) {
+                  const conflictId = await findConflictingRowId(
+                    tablesDB,
+                    DB_ID,
+                    collectionId,
+                    data
+                  );
+                  if (conflictId) {
+                    resolvedId = conflictId;
+                  }
+                }
+                return await tablesDB.updateRow({
+                  databaseId: DB_ID,
+                  tableId: collectionId,
+                  rowId: resolvedId,
+                  data,
+                  permissions,
+                });
+              } else {
+                return await tablesDB.createRow({
+                  databaseId: DB_ID,
+                  tableId: collectionId,
+                  rowId: targetId,
+                  data,
+                  permissions,
+                });
+              }
+            } catch (retryErr) {
+              logger(
+                `[bulkUpsert:${collectionId}] Recovery failed on doc ${targetId}: ${retryErr.message}`
+              );
+              return null;
+            }
           }
         }
-      });
+      );
 
       const chunkResults = await Promise.all(chunkPromises);
       savedResults.push(...chunkResults.filter(Boolean));
@@ -174,23 +257,38 @@ export const bulkUpsertDocuments = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR
 
   await Promise.all([
     runConcurrentBatch(toCreate, true),
-    runConcurrentBatch(toUpdate, false)
+    runConcurrentBatch(toUpdate, false),
   ]);
 
-  logger(`[bulkUpsert:${collectionId}] Done: ${savedResults.length}/${sanitizedDocs.length} saved in ${Date.now() - t0}ms`);
+  logger(
+    `[bulkUpsert:${collectionId}] Done: ${savedResults.length}/${sanitizedDocs.length} saved in ${Date.now() - t0}ms`
+  );
   return savedResults;
 };
 
-export const deleteTableRows = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR_COLLECTION, collectionIdOrQueries, queriesOrRowIds, rowIdsOrLog = [], maybeLog) => {
+export const deleteTableRows = async (
+  tablesDB,
+  DB_ID_OR_DATABASES,
+  DB_ID_OR_COLLECTION,
+  collectionIdOrQueries,
+  queriesOrRowIds,
+  rowIdsOrLog = [],
+  maybeLog
+) => {
   // Support both (tablesDB, DB_ID, collectionId, queries, rowIds, log) and legacy (tablesDB, databases, DB_ID, collectionId, queries, rowIds, log)
   let DB_ID, collectionId, queries, rowIds, log;
-  if (typeof DB_ID_OR_COLLECTION === 'string' && typeof collectionIdOrQueries === 'string') {
+  if (
+    typeof DB_ID_OR_COLLECTION === 'string' &&
+    typeof collectionIdOrQueries === 'string'
+  ) {
     // legacy (tablesDB, databases, DB_ID, collectionId, queries, rowIds, log)
     DB_ID = DB_ID_OR_COLLECTION;
     collectionId = collectionIdOrQueries;
     queries = queriesOrRowIds;
     rowIds = Array.isArray(rowIdsOrLog) ? rowIdsOrLog : [];
-    log = maybeLog || (typeof rowIdsOrLog === 'function' ? rowIdsOrLog : console.log);
+    log =
+      maybeLog ||
+      (typeof rowIdsOrLog === 'function' ? rowIdsOrLog : console.log);
   } else {
     // (tablesDB, DB_ID, collectionId, queries, rowIds, log)
     DB_ID = DB_ID_OR_DATABASES;
@@ -204,23 +302,37 @@ export const deleteTableRows = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR_COL
   const t0 = Date.now();
 
   // 1. Try native atomic tablesDB.deleteRows if queries provided and supported
-  if (tablesDB && typeof tablesDB.deleteRows === 'function' && Array.isArray(queries) && queries.length > 0) {
+  if (
+    tablesDB &&
+    typeof tablesDB.deleteRows === 'function' &&
+    Array.isArray(queries) &&
+    queries.length > 0
+  ) {
     try {
       await tablesDB.deleteRows({
         databaseId: DB_ID,
         tableId: collectionId,
         queries,
       });
-      logger(`[deleteTableRows:${collectionId}] Native tablesDB.deleteRows finished in ${Date.now() - t0}ms`);
+      logger(
+        `[deleteTableRows:${collectionId}] Native tablesDB.deleteRows finished in ${Date.now() - t0}ms`
+      );
       return;
     } catch (bulkErr) {
-      logger(`[deleteTableRows:${collectionId}] tablesDB.deleteRows notice: ${bulkErr.message}, deleting by IDs...`);
+      logger(
+        `[deleteTableRows:${collectionId}] tablesDB.deleteRows notice: ${bulkErr.message}, deleting by IDs...`
+      );
     }
   }
 
   // 2. Parallel ID deletion fallback
   let targetIds = Array.isArray(rowIds) ? [...rowIds] : [];
-  if (targetIds.length === 0 && Array.isArray(queries) && queries.length > 0 && tablesDB) {
+  if (
+    targetIds.length === 0 &&
+    Array.isArray(queries) &&
+    queries.length > 0 &&
+    tablesDB
+  ) {
     try {
       const res = await tablesDB.listRows({
         databaseId: DB_ID,
@@ -236,18 +348,28 @@ export const deleteTableRows = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR_COL
 
   if (targetIds.length === 0) return;
 
-  logger(`[deleteTableRows:${collectionId}] Deleting ${targetIds.length} docs in parallel...`);
+  logger(
+    `[deleteTableRows:${collectionId}] Deleting ${targetIds.length} docs in parallel...`
+  );
   const CONCURRENCY = 25;
   for (let i = 0; i < targetIds.length; i += CONCURRENCY) {
     const chunk = targetIds.slice(i, i + CONCURRENCY);
-    await Promise.all(chunk.map((id) => tablesDB.deleteRow({
-      databaseId: DB_ID,
-      tableId: collectionId,
-      rowId: id,
-    }).catch(() => null)));
+    await Promise.all(
+      chunk.map((id) =>
+        tablesDB
+          .deleteRow({
+            databaseId: DB_ID,
+            tableId: collectionId,
+            rowId: id,
+          })
+          .catch(() => null)
+      )
+    );
   }
 
-  logger(`[deleteTableRows:${collectionId}] Deleted ${targetIds.length} rows in ${Date.now() - t0}ms`);
+  logger(
+    `[deleteTableRows:${collectionId}] Deleted ${targetIds.length} rows in ${Date.now() - t0}ms`
+  );
 };
 
 export const updateBatchStatsHelper = async (
@@ -262,21 +384,28 @@ export const updateBatchStatsHelper = async (
   const monthKey = date.substring(0, 7); // YYYY-MM
 
   // Fetch existing stats
-  const existingDocs = await tablesDB.listRows({
-    databaseId: DB_ID,
-    tableId: STATS_COLLECTION_ID,
-    queries: [Query.equal('userId', userId), Query.equal('batchId', batchId)]
-  }).catch(() => ({ total: 0, rows: [], documents: [] }));
+  const existingDocs = await tablesDB
+    .listRows({
+      databaseId: DB_ID,
+      tableId: STATS_COLLECTION_ID,
+      queries: [Query.equal('userId', userId), Query.equal('batchId', batchId)],
+    })
+    .catch(() => ({ total: 0, rows: [], documents: [] }));
 
   const rows = existingDocs.rows || existingDocs.documents || [];
 
   const getIsPresent = (recordOrStatus, dayTypeParam, isHolidayParam) => {
     let dayType = dayTypeParam;
-    let st = typeof recordOrStatus === 'string' ? recordOrStatus : recordOrStatus?.attendanceStatus || recordOrStatus?.status;
+    let st =
+      typeof recordOrStatus === 'string'
+        ? recordOrStatus
+        : recordOrStatus?.attendanceStatus || recordOrStatus?.status;
     let isHoliday = isHolidayParam;
 
     if (typeof recordOrStatus === 'object' && recordOrStatus !== null) {
-      dayType = recordOrStatus.dayType || (recordOrStatus.isHoliday ? 'HOLIDAY' : 'WORKING');
+      dayType =
+        recordOrStatus.dayType ||
+        (recordOrStatus.isHoliday ? 'HOLIDAY' : 'WORKING');
       isHoliday = recordOrStatus.isHoliday;
     } else {
       dayType = dayType || (isHoliday ? 'HOLIDAY' : 'WORKING');
@@ -284,7 +413,9 @@ export const updateBatchStatsHelper = async (
 
     if (dayType !== 'WORKING') return 0;
 
-    const normalizedStatus = String(st || '').trim().toUpperCase();
+    const normalizedStatus = String(st || '')
+      .trim()
+      .toUpperCase();
     return normalizedStatus === 'PRESENT' ? 1 : 0;
   };
 
@@ -296,7 +427,7 @@ export const updateBatchStatsHelper = async (
     let monthlyData = {};
     try {
       monthlyData = JSON.parse(existing.monthlyAttendance || '{}');
-    } catch (e) { }
+    } catch (e) {}
 
     if (!monthlyData[monthKey]) monthlyData[monthKey] = 0;
     monthlyData[monthKey] += isPresent;
@@ -308,7 +439,7 @@ export const updateBatchStatsHelper = async (
       data: {
         presentDays: existing.presentDays + isPresent,
         monthlyAttendance: JSON.stringify(monthlyData),
-      }
+      },
     });
   } else {
     let monthlyData = {};
@@ -327,7 +458,7 @@ export const updateBatchStatsHelper = async (
         testsSubmitted: 0,
         cumulativeScore: 0,
         latestScore: 0,
-      }
+      },
     });
   }
 };
@@ -365,21 +496,27 @@ export const bulkUpdateBatchStats = async (
 
   try {
     // Fetch all existing stats for this batch in 1 bulk query
-    const existingDocsRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: STATS_COLLECTION_ID,
-      queries: [Query.equal('batchId', batchId), Query.limit(500)]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const existingDocsRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: STATS_COLLECTION_ID,
+        queries: [Query.equal('batchId', batchId), Query.limit(500)],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
-    const existingRows = existingDocsRes.rows || existingDocsRes.documents || [];
+    const existingRows =
+      existingDocsRes.rows || existingDocsRes.documents || [];
     const existingStatsMap = new Map(
       existingRows.map((doc) => [doc.userId, doc])
     );
 
     const getIsPresent = (record) => {
-      const dayType = record.dayType || (record.isHoliday ? 'HOLIDAY' : 'WORKING');
+      const dayType =
+        record.dayType || (record.isHoliday ? 'HOLIDAY' : 'WORKING');
       if (dayType !== 'WORKING') return 0;
-      const status = String(record.attendanceStatus || record.status || '').trim().toUpperCase();
+      const status = String(record.attendanceStatus || record.status || '')
+        .trim()
+        .toUpperCase();
       return status === 'PRESENT' ? 1 : 0;
     };
 
@@ -391,50 +528,60 @@ export const bulkUpdateBatchStats = async (
         let monthlyData = {};
         try {
           monthlyData = JSON.parse(existing.monthlyAttendance || '{}');
-        } catch (e) { }
+        } catch (e) {}
 
         if (!monthlyData[monthKey]) monthlyData[monthKey] = 0;
         monthlyData[monthKey] += isPresent;
 
-        return tablesDB.updateRow({
-          databaseId: DB_ID,
-          tableId: STATS_COLLECTION_ID,
-          rowId: existing.$id,
-          data: {
-            presentDays: Math.max(0, (existing.presentDays || 0) + isPresent),
-            monthlyAttendance: JSON.stringify(monthlyData),
-          }
-        }).catch((err) => {
-          logger(`[userBatchStats] Update error on ${existing.$id}: ${err.message}`);
-          return null;
-        });
+        return tablesDB
+          .updateRow({
+            databaseId: DB_ID,
+            tableId: STATS_COLLECTION_ID,
+            rowId: existing.$id,
+            data: {
+              presentDays: Math.max(0, (existing.presentDays || 0) + isPresent),
+              monthlyAttendance: JSON.stringify(monthlyData),
+            },
+          })
+          .catch((err) => {
+            logger(
+              `[userBatchStats] Update error on ${existing.$id}: ${err.message}`
+            );
+            return null;
+          });
       } else {
         let monthlyData = {};
         monthlyData[monthKey] = isPresent;
 
-        return tablesDB.createRow({
-          databaseId: DB_ID,
-          tableId: STATS_COLLECTION_ID,
-          rowId: ID.unique(),
-          data: {
-            userId: record.userId,
-            batchId: batchId,
-            totalWorkingDays: 0,
-            presentDays: isPresent,
-            monthlyAttendance: JSON.stringify(monthlyData),
-            testsSubmitted: 0,
-            cumulativeScore: 0,
-            latestScore: 0,
-          }
-        }).catch((err) => {
-          logger(`[userBatchStats] Create error for ${record.userId}: ${err.message}`);
-          return null;
-        });
+        return tablesDB
+          .createRow({
+            databaseId: DB_ID,
+            tableId: STATS_COLLECTION_ID,
+            rowId: ID.unique(),
+            data: {
+              userId: record.userId,
+              batchId: batchId,
+              totalWorkingDays: 0,
+              presentDays: isPresent,
+              monthlyAttendance: JSON.stringify(monthlyData),
+              testsSubmitted: 0,
+              cumulativeScore: 0,
+              latestScore: 0,
+            },
+          })
+          .catch((err) => {
+            logger(
+              `[userBatchStats] Create error for ${record.userId}: ${err.message}`
+            );
+            return null;
+          });
       }
     });
 
     await Promise.all(tasks);
-    logger(`[bulkUpdateBatchStats] Done for ${tasks.length} students in ${Date.now() - t0}ms`);
+    logger(
+      `[bulkUpdateBatchStats] Done for ${tasks.length} students in ${Date.now() - t0}ms`
+    );
   } catch (err) {
     logger(`[bulkUpdateBatchStats] Non-blocking warning: ${err.message}`);
   }
@@ -450,7 +597,10 @@ export const bulkUpdateMonthlyAttendanceStats = async (
   maybeLog = console.log
 ) => {
   let batchId, yearMonth, affectedUserIds, latestRecords, log;
-  if (typeof batchIdOrYearMonth === 'string' && /^\d{4}-\d{2}$/.test(batchIdOrYearMonth)) {
+  if (
+    typeof batchIdOrYearMonth === 'string' &&
+    /^\d{4}-\d{2}$/.test(batchIdOrYearMonth)
+  ) {
     // (tablesDB, batchId, yearMonth, affectedUserIds, latestRecords, log)
     batchId = databasesOrBatchId;
     yearMonth = batchIdOrYearMonth;
@@ -471,13 +621,19 @@ export const bulkUpdateMonthlyAttendanceStats = async (
   const DB_ID = process.env.APPWRITE_DATABASE_ID || 'itimocktest';
   const MONTHLY_STATS_COL = 'monthlyAttendanceStats';
   const NEW_ATTENDANCE_COL = 'newAttendance';
-  const BATCH_STUDENTS_COL = process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
+  const BATCH_STUDENTS_COL =
+    process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
 
   const logger = typeof log === 'function' ? log : console.log;
 
   try {
-    logger(`[bulkUpdateMonthlyAttendanceStats] START batchId=${batchId}, yearMonth=${yearMonth}`);
-    const userFilterSet = affectedUserIds && affectedUserIds.length > 0 ? new Set(affectedUserIds) : null;
+    logger(
+      `[bulkUpdateMonthlyAttendanceStats] START batchId=${batchId}, yearMonth=${yearMonth}`
+    );
+    const userFilterSet =
+      affectedUserIds && affectedUserIds.length > 0
+        ? new Set(affectedUserIds)
+        : null;
 
     const getEnrollmentDateStr = (raw) => {
       if (!raw) return null;
@@ -503,11 +659,13 @@ export const bulkUpdateMonthlyAttendanceStats = async (
     };
 
     // 1. Fetch enrollment dates and all batch students
-    const bsRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: BATCH_STUDENTS_COL,
-      queries: [Query.equal('batchId', batchId), Query.limit(500)]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const bsRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: BATCH_STUDENTS_COL,
+        queries: [Query.equal('batchId', batchId), Query.limit(500)],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const bsRows = bsRes.rows || bsRes.documents || [];
     const enrollmentMap = new Map();
@@ -522,16 +680,19 @@ export const bulkUpdateMonthlyAttendanceStats = async (
     });
 
     // 1b. Fetch active batch holidays for yearMonth from holidayDays collection
-    const HOLIDAY_DAYS_COL = process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
-    const holidaysRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: HOLIDAY_DAYS_COL,
-      queries: [
-        Query.equal('batchId', batchId),
-        Query.startsWith('date', yearMonth),
-        Query.limit(100),
-      ]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const HOLIDAY_DAYS_COL =
+      process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
+    const holidaysRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: HOLIDAY_DAYS_COL,
+        queries: [
+          Query.equal('batchId', batchId),
+          Query.startsWith('date', yearMonth),
+          Query.limit(100),
+        ],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const holidayRows = holidaysRes.rows || holidaysRes.documents || [];
     const activeHolidayDates = new Set(
@@ -539,15 +700,17 @@ export const bulkUpdateMonthlyAttendanceStats = async (
     );
 
     // 2. Fetch daily attendance records for this batch and month
-    const attendanceRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: NEW_ATTENDANCE_COL,
-      queries: [
-        Query.equal('batchId', batchId),
-        Query.startsWith('date', yearMonth),
-        Query.limit(5000),
-      ]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const attendanceRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: NEW_ATTENDANCE_COL,
+        queries: [
+          Query.equal('batchId', batchId),
+          Query.startsWith('date', yearMonth),
+          Query.limit(5000),
+        ],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const attendanceRows = attendanceRes.rows || attendanceRes.documents || [];
 
@@ -590,8 +753,14 @@ export const bulkUpdateMonthlyAttendanceStats = async (
           userId: rec.userId,
           batchId: rec.batchId || batchId,
           date: rec.date,
-          status: rec.status || (rec.attendanceStatus ? rec.attendanceStatus.toLowerCase() : 'present'),
-          attendanceStatus: rec.attendanceStatus || (rec.status ? rec.status.toUpperCase() : 'PRESENT'),
+          status:
+            rec.status ||
+            (rec.attendanceStatus
+              ? rec.attendanceStatus.toLowerCase()
+              : 'present'),
+          attendanceStatus:
+            rec.attendanceStatus ||
+            (rec.status ? rec.status.toUpperCase() : 'PRESENT'),
           dayType: rec.dayType || (rec.isHoliday ? 'HOLIDAY' : 'WORKING'),
           leaveType: rec.leaveType || null,
           verificationStatus: rec.verificationStatus || 'VERIFIED',
@@ -609,8 +778,14 @@ export const bulkUpdateMonthlyAttendanceStats = async (
     // 4. Build monthly stats objects
     const statsObjects = [];
     userRecordsMap.forEach((rows, userId) => {
-      let presentDays = 0, absentDays = 0, casualLeaves = 0;
-      let sickLeaves = 0, specialLeaves = 0, onDutyLeaves = 0, halfDays = 0, lateDays = 0;
+      let presentDays = 0,
+        absentDays = 0,
+        casualLeaves = 0;
+      let sickLeaves = 0,
+        specialLeaves = 0,
+        onDutyLeaves = 0,
+        halfDays = 0,
+        lateDays = 0;
 
       rows.forEach((r) => {
         const dateStr = String(r.date).substring(0, 10);
@@ -623,18 +798,33 @@ export const bulkUpdateMonthlyAttendanceStats = async (
         const s = String(r.status || r.attendanceStatus || '').toLowerCase();
         if (s === 'present' || s === 'p') presentDays++;
         else if (s === 'absent' || s === 'a') absentDays++;
-        else if (s === 'casual' || s === 'cl' || lt === 'CASUAL') casualLeaves++;
+        else if (s === 'casual' || s === 'cl' || lt === 'CASUAL')
+          casualLeaves++;
         else if (s === 'sick' || s === 'sl' || lt === 'SICK') sickLeaves++;
-        else if (s === 'special' || s === 'spl' || lt === 'SPECIAL') specialLeaves++;
-        else if (s === 'on_duty' || s === 'od' || lt === 'ON_DUTY') onDutyLeaves++;
+        else if (s === 'special' || s === 'spl' || lt === 'SPECIAL')
+          specialLeaves++;
+        else if (s === 'on_duty' || s === 'od' || lt === 'ON_DUTY')
+          onDutyLeaves++;
         else if (s === 'half_day' || s === 'hd') halfDays++;
         else if (s === 'late' || s === 'l') lateDays++;
         else if (s === 'leave') casualLeaves++;
       });
 
-      const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
-      const workingDays = presentDays + absentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves + halfDays + lateDays;
-      const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+      const totalPresent =
+        presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+      const workingDays =
+        presentDays +
+        absentDays +
+        casualLeaves +
+        sickLeaves +
+        specialLeaves +
+        onDutyLeaves +
+        halfDays +
+        lateDays;
+      const attendancePercentage =
+        workingDays > 0
+          ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+          : 0;
 
       statsObjects.push({
         $id: generateShortStatId(userId, batchId, yearMonth),
@@ -659,8 +849,16 @@ export const bulkUpdateMonthlyAttendanceStats = async (
     if (statsObjects.length === 0) return;
 
     // 5. Bulk Upsert
-    await bulkUpsertDocuments(tablesDB, DB_ID, MONTHLY_STATS_COL, statsObjects, logger);
-    logger(`[bulkUpdateMonthlyAttendanceStats] Finished in ${Date.now() - t0}ms`);
+    await bulkUpsertDocuments(
+      tablesDB,
+      DB_ID,
+      MONTHLY_STATS_COL,
+      statsObjects,
+      logger
+    );
+    logger(
+      `[bulkUpdateMonthlyAttendanceStats] Finished in ${Date.now() - t0}ms`
+    );
   } catch (err) {
     logger(`[bulkUpdateMonthlyAttendanceStats-ERROR] ${err.message}`);
   }
@@ -691,10 +889,22 @@ export const updateMonthlyAttendanceStatsHelper = async (
 
   if (!userId || !batchId || !date) return;
   const yearMonth = String(date).substring(0, 7);
-  await bulkUpdateMonthlyAttendanceStats(tablesDB, batchId, yearMonth, [userId], null, log);
+  await bulkUpdateMonthlyAttendanceStats(
+    tablesDB,
+    batchId,
+    yearMonth,
+    [userId],
+    null,
+    log
+  );
 };
 
-export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId, batchIdOrYearMonth, maybeYearMonth) => {
+export const verifyBatchMonthlyStatsHelper = async (
+  tablesDB,
+  databasesOrBatchId,
+  batchIdOrYearMonth,
+  maybeYearMonth
+) => {
   let batchId, yearMonth;
   if (typeof maybeYearMonth === 'string') {
     // legacy (tablesDB, databases, batchId, yearMonth)
@@ -706,12 +916,15 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
     yearMonth = batchIdOrYearMonth;
   }
 
-  if (!batchId || !yearMonth) return { hasDiscrepancies: false, mismatches: [], totalChecked: 0 };
+  if (!batchId || !yearMonth)
+    return { hasDiscrepancies: false, mismatches: [], totalChecked: 0 };
   const DB_ID = process.env.APPWRITE_DATABASE_ID || 'itimocktest';
   const MONTHLY_STATS_COL = 'monthlyAttendanceStats';
   const NEW_ATTENDANCE_COL = 'newAttendance';
-  const BATCH_STUDENTS_COL = process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
-  const HOLIDAY_DAYS_COL = process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
+  const BATCH_STUDENTS_COL =
+    process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
+  const HOLIDAY_DAYS_COL =
+    process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
 
   const getEnrollmentDateStr = (raw) => {
     if (!raw) return null;
@@ -738,11 +951,13 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
 
   try {
     // 1. Fetch batch students
-    const bsRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: BATCH_STUDENTS_COL,
-      queries: [Query.equal('batchId', batchId), Query.limit(500)]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const bsRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: BATCH_STUDENTS_COL,
+        queries: [Query.equal('batchId', batchId), Query.limit(500)],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const bsRows = bsRes.rows || bsRes.documents || [];
     const studentMap = new Map();
@@ -751,23 +966,30 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
       if (studentId) {
         studentMap.set(studentId, {
           userId: studentId,
-          userName: row.userName || row.name || `Student (${studentId.substring(0, 6)})`,
+          userName:
+            row.userName ||
+            row.name ||
+            `Student (${studentId.substring(0, 6)})`,
           rollNumber: row.rollNumber || row.registerId || '-',
-          enrollmentDate: getEnrollmentDateStr(row.enrollmentDate || row.joinedAt),
+          enrollmentDate: getEnrollmentDateStr(
+            row.enrollmentDate || row.joinedAt
+          ),
         });
       }
     });
 
     // 2. Fetch stored monthlyAttendanceStats
-    const storedStatsRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: MONTHLY_STATS_COL,
-      queries: [
-        Query.equal('batchId', batchId),
-        Query.equal('yearMonth', yearMonth),
-        Query.limit(500),
-      ]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const storedStatsRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: MONTHLY_STATS_COL,
+        queries: [
+          Query.equal('batchId', batchId),
+          Query.equal('yearMonth', yearMonth),
+          Query.limit(500),
+        ],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const storedRows = storedStatsRes.rows || storedStatsRes.documents || [];
     const storedStatsMap = new Map();
@@ -776,15 +998,17 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
     });
 
     // 3. Fetch active holidays for yearMonth
-    const holidaysRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: HOLIDAY_DAYS_COL,
-      queries: [
-        Query.equal('batchId', batchId),
-        Query.startsWith('date', yearMonth),
-        Query.limit(100),
-      ]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const holidaysRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: HOLIDAY_DAYS_COL,
+        queries: [
+          Query.equal('batchId', batchId),
+          Query.startsWith('date', yearMonth),
+          Query.limit(100),
+        ],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const holidayRows = holidaysRes.rows || holidaysRes.documents || [];
     const activeHolidayDates = new Set(
@@ -792,15 +1016,17 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
     );
 
     // 4. Fetch daily attendance records
-    const attendanceRes = await tablesDB.listRows({
-      databaseId: DB_ID,
-      tableId: NEW_ATTENDANCE_COL,
-      queries: [
-        Query.equal('batchId', batchId),
-        Query.startsWith('date', yearMonth),
-        Query.limit(5000),
-      ]
-    }).catch(() => ({ rows: [], documents: [] }));
+    const attendanceRes = await tablesDB
+      .listRows({
+        databaseId: DB_ID,
+        tableId: NEW_ATTENDANCE_COL,
+        queries: [
+          Query.equal('batchId', batchId),
+          Query.startsWith('date', yearMonth),
+          Query.limit(5000),
+        ],
+      })
+      .catch(() => ({ rows: [], documents: [] }));
 
     const attendanceRows = attendanceRes.rows || attendanceRes.documents || [];
     const userRecordsMap = new Map();
@@ -819,12 +1045,19 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
       const enrollStr = student.enrollmentDate;
       const allUserRecords = userRecordsMap.get(uid) || [];
 
-      const validMonthRecords = (enrollStr && enrollStr.substring(0, 7) === yearMonth)
-        ? allUserRecords.filter((doc) => doc.date >= enrollStr)
-        : allUserRecords;
+      const validMonthRecords =
+        enrollStr && enrollStr.substring(0, 7) === yearMonth
+          ? allUserRecords.filter((doc) => doc.date >= enrollStr)
+          : allUserRecords;
 
-      let presentDays = 0, absentDays = 0, casualLeaves = 0;
-      let sickLeaves = 0, specialLeaves = 0, onDutyLeaves = 0, halfDays = 0, lateDays = 0;
+      let presentDays = 0,
+        absentDays = 0,
+        casualLeaves = 0;
+      let sickLeaves = 0,
+        specialLeaves = 0,
+        onDutyLeaves = 0,
+        halfDays = 0,
+        lateDays = 0;
 
       validMonthRecords.forEach((r) => {
         const dateStr = String(r.date).substring(0, 10);
@@ -837,18 +1070,33 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
         const s = String(r.status || r.attendanceStatus || '').toLowerCase();
         if (s === 'present' || s === 'p') presentDays++;
         else if (s === 'absent' || s === 'a') absentDays++;
-        else if (s === 'casual' || s === 'cl' || lt === 'CASUAL') casualLeaves++;
+        else if (s === 'casual' || s === 'cl' || lt === 'CASUAL')
+          casualLeaves++;
         else if (s === 'sick' || s === 'sl' || lt === 'SICK') sickLeaves++;
-        else if (s === 'special' || s === 'spl' || lt === 'SPECIAL') specialLeaves++;
-        else if (s === 'on_duty' || s === 'od' || lt === 'ON_DUTY') onDutyLeaves++;
+        else if (s === 'special' || s === 'spl' || lt === 'SPECIAL')
+          specialLeaves++;
+        else if (s === 'on_duty' || s === 'od' || lt === 'ON_DUTY')
+          onDutyLeaves++;
         else if (s === 'half_day' || s === 'hd') halfDays++;
         else if (s === 'late' || s === 'l') lateDays++;
         else if (s === 'leave') casualLeaves++;
       });
 
-      const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
-      const workingDays = presentDays + absentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves + halfDays + lateDays;
-      const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+      const totalPresent =
+        presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+      const workingDays =
+        presentDays +
+        absentDays +
+        casualLeaves +
+        sickLeaves +
+        specialLeaves +
+        onDutyLeaves +
+        halfDays +
+        lateDays;
+      const attendancePercentage =
+        workingDays > 0
+          ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+          : 0;
 
       const storedDoc = storedStatsMap.get(uid);
 
@@ -902,7 +1150,15 @@ export const verifyBatchMonthlyStatsHelper = async (tablesDB, databasesOrBatchId
   }
 };
 
-export const decrementMonthlyStatsForAttendanceRecords = async (tablesDB, DB_ID_OR_DATABASES, DB_ID_OR_BATCH, batchIdOrYearMonth, yearMonthOrRecords, recordsOrLog = [], maybeLog = console.log) => {
+export const decrementMonthlyStatsForAttendanceRecords = async (
+  tablesDB,
+  DB_ID_OR_DATABASES,
+  DB_ID_OR_BATCH,
+  batchIdOrYearMonth,
+  yearMonthOrRecords,
+  recordsOrLog = [],
+  maybeLog = console.log
+) => {
   let DB_ID, batchId, yearMonth, records, log;
   if (Array.isArray(recordsOrLog)) {
     // (tablesDB, databases, DB_ID, batchId, yearMonth, records, log)
@@ -926,17 +1182,20 @@ export const decrementMonthlyStatsForAttendanceRecords = async (tablesDB, DB_ID_
   const MONTHLY_STATS_COL = 'monthlyAttendanceStats';
 
   // Fetch existing monthly stats for this batch and month in 1 single bulk query
-  const existingStatsRes = await tablesDB.listRows({
-    databaseId: DB_ID,
-    tableId: MONTHLY_STATS_COL,
-    queries: [
-      Query.equal('batchId', batchId),
-      Query.equal('yearMonth', yearMonth),
-      Query.limit(500),
-    ]
-  }).catch(() => ({ rows: [], documents: [] }));
+  const existingStatsRes = await tablesDB
+    .listRows({
+      databaseId: DB_ID,
+      tableId: MONTHLY_STATS_COL,
+      queries: [
+        Query.equal('batchId', batchId),
+        Query.equal('yearMonth', yearMonth),
+        Query.limit(500),
+      ],
+    })
+    .catch(() => ({ rows: [], documents: [] }));
 
-  const existingRows = existingStatsRes.rows || existingStatsRes.documents || [];
+  const existingRows =
+    existingStatsRes.rows || existingStatsRes.documents || [];
   const existingStatsMap = new Map(
     existingRows.map((doc) => [doc.userId, { ...doc }])
   );
@@ -948,7 +1207,7 @@ export const decrementMonthlyStatsForAttendanceRecords = async (tablesDB, DB_ID_
     if (!userId) return;
 
     const doc = modifiedStatsMap.get(userId) || existingStatsMap.get(userId);
-    if (!doc) return; 
+    if (!doc) return;
 
     const s = String(r.status || r.attendanceStatus || '').toLowerCase();
 
@@ -962,17 +1221,28 @@ export const decrementMonthlyStatsForAttendanceRecords = async (tablesDB, DB_ID_
     let halfDays = doc.halfDays || 0;
     let lateDays = doc.lateDays || 0;
 
-    if (s === 'present' || s === 'p') presentDays = Math.max(0, presentDays - 1);
-    else if (s === 'absent' || s === 'a') absentDays = Math.max(0, absentDays - 1);
-    else if (s === 'casual' || s === 'cl') casualLeaves = Math.max(0, casualLeaves - 1);
-    else if (s === 'sick' || s === 'sl') sickLeaves = Math.max(0, sickLeaves - 1);
-    else if (s === 'special' || s === 'spl') specialLeaves = Math.max(0, specialLeaves - 1);
-    else if (s === 'on_duty' || s === 'od') onDutyLeaves = Math.max(0, onDutyLeaves - 1);
-    else if (s === 'half_day' || s === 'hd') halfDays = Math.max(0, halfDays - 1);
+    if (s === 'present' || s === 'p')
+      presentDays = Math.max(0, presentDays - 1);
+    else if (s === 'absent' || s === 'a')
+      absentDays = Math.max(0, absentDays - 1);
+    else if (s === 'casual' || s === 'cl')
+      casualLeaves = Math.max(0, casualLeaves - 1);
+    else if (s === 'sick' || s === 'sl')
+      sickLeaves = Math.max(0, sickLeaves - 1);
+    else if (s === 'special' || s === 'spl')
+      specialLeaves = Math.max(0, specialLeaves - 1);
+    else if (s === 'on_duty' || s === 'od')
+      onDutyLeaves = Math.max(0, onDutyLeaves - 1);
+    else if (s === 'half_day' || s === 'hd')
+      halfDays = Math.max(0, halfDays - 1);
     else if (s === 'late' || s === 'l') lateDays = Math.max(0, lateDays - 1);
 
-    const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
-    const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+    const totalPresent =
+      presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+    const attendancePercentage =
+      workingDays > 0
+        ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+        : 0;
 
     doc.workingDays = workingDays;
     doc.presentDays = presentDays;
@@ -992,7 +1262,13 @@ export const decrementMonthlyStatsForAttendanceRecords = async (tablesDB, DB_ID_
 
   const statsToUpsert = Array.from(modifiedStatsMap.values());
   if (statsToUpsert.length > 0) {
-    await bulkUpsertDocuments(tablesDB, DB_ID, MONTHLY_STATS_COL, statsToUpsert, logger);
+    await bulkUpsertDocuments(
+      tablesDB,
+      DB_ID,
+      MONTHLY_STATS_COL,
+      statsToUpsert,
+      logger
+    );
   }
   logger(`[decrementMonthlyStats] Done in ${Date.now() - t0}ms`);
 };
@@ -1014,7 +1290,10 @@ export const updateIncrementalMonthlyAttendanceStats = async (
     batchId = batchIdOrDate;
     date = dateOrRecords;
     recordsToUpdate = recordsToUpdateOrExistingMap;
-    existingRecordsMap = existingRecordsMapOrLog instanceof Map ? existingRecordsMapOrLog : new Map();
+    existingRecordsMap =
+      existingRecordsMapOrLog instanceof Map
+        ? existingRecordsMapOrLog
+        : new Map();
     log = maybeLog;
   } else {
     // (tablesDB, DB_ID, batchId, date, recordsToUpdate, existingRecordsMap, log)
@@ -1022,7 +1301,10 @@ export const updateIncrementalMonthlyAttendanceStats = async (
     batchId = DB_ID_OR_BATCH;
     date = batchIdOrDate;
     recordsToUpdate = dateOrRecords;
-    existingRecordsMap = recordsToUpdateOrExistingMap instanceof Map ? recordsToUpdateOrExistingMap : new Map();
+    existingRecordsMap =
+      recordsToUpdateOrExistingMap instanceof Map
+        ? recordsToUpdateOrExistingMap
+        : new Map();
     log = existingRecordsMapOrLog;
   }
 
@@ -1034,17 +1316,20 @@ export const updateIncrementalMonthlyAttendanceStats = async (
   const yearMonth = String(date).substring(0, 7);
 
   // Fetch existing monthly stats documents for this batch and month in a single query
-  const existingStatsRes = await tablesDB.listRows({
-    databaseId: DB_ID,
-    tableId: MONTHLY_STATS_COL,
-    queries: [
-      Query.equal('batchId', batchId),
-      Query.equal('yearMonth', yearMonth),
-      Query.limit(500),
-    ]
-  }).catch(() => ({ rows: [], documents: [] }));
+  const existingStatsRes = await tablesDB
+    .listRows({
+      databaseId: DB_ID,
+      tableId: MONTHLY_STATS_COL,
+      queries: [
+        Query.equal('batchId', batchId),
+        Query.equal('yearMonth', yearMonth),
+        Query.limit(500),
+      ],
+    })
+    .catch(() => ({ rows: [], documents: [] }));
 
-  const existingRows = existingStatsRes.rows || existingStatsRes.documents || [];
+  const existingRows =
+    existingStatsRes.rows || existingStatsRes.documents || [];
   const existingStatsMap = new Map(
     existingRows.map((doc) => [doc.userId, { ...doc }])
   );
@@ -1053,45 +1338,60 @@ export const updateIncrementalMonthlyAttendanceStats = async (
 
   const applyStatusChange = (statDoc, statusStr, delta) => {
     const s = String(statusStr || '').toLowerCase();
-    if (s === 'present' || s === 'p') statDoc.presentDays = Math.max(0, (statDoc.presentDays || 0) + delta);
-    else if (s === 'absent' || s === 'a') statDoc.absentDays = Math.max(0, (statDoc.absentDays || 0) + delta);
-    else if (s === 'casual' || s === 'cl') statDoc.casualLeaves = Math.max(0, (statDoc.casualLeaves || 0) + delta);
-    else if (s === 'sick' || s === 'sl') statDoc.sickLeaves = Math.max(0, (statDoc.sickLeaves || 0) + delta);
-    else if (s === 'special' || s === 'spl') statDoc.specialLeaves = Math.max(0, (statDoc.specialLeaves || 0) + delta);
-    else if (s === 'on_duty' || s === 'od') statDoc.onDutyLeaves = Math.max(0, (statDoc.onDutyLeaves || 0) + delta);
-    else if (s === 'half_day' || s === 'hd') statDoc.halfDays = Math.max(0, (statDoc.halfDays || 0) + delta);
-    else if (s === 'late' || s === 'l') statDoc.lateDays = Math.max(0, (statDoc.lateDays || 0) + delta);
+    if (s === 'present' || s === 'p')
+      statDoc.presentDays = Math.max(0, (statDoc.presentDays || 0) + delta);
+    else if (s === 'absent' || s === 'a')
+      statDoc.absentDays = Math.max(0, (statDoc.absentDays || 0) + delta);
+    else if (s === 'casual' || s === 'cl')
+      statDoc.casualLeaves = Math.max(0, (statDoc.casualLeaves || 0) + delta);
+    else if (s === 'sick' || s === 'sl')
+      statDoc.sickLeaves = Math.max(0, (statDoc.sickLeaves || 0) + delta);
+    else if (s === 'special' || s === 'spl')
+      statDoc.specialLeaves = Math.max(0, (statDoc.specialLeaves || 0) + delta);
+    else if (s === 'on_duty' || s === 'od')
+      statDoc.onDutyLeaves = Math.max(0, (statDoc.onDutyLeaves || 0) + delta);
+    else if (s === 'half_day' || s === 'hd')
+      statDoc.halfDays = Math.max(0, (statDoc.halfDays || 0) + delta);
+    else if (s === 'late' || s === 'l')
+      statDoc.lateDays = Math.max(0, (statDoc.lateDays || 0) + delta);
   };
 
   recordsToUpdate.forEach((r) => {
     const userId = r.userId;
     if (!userId) return;
 
-    const newStatus = String(r.status || r.attendanceStatus || '').toLowerCase();
+    const newStatus = String(
+      r.status || r.attendanceStatus || ''
+    ).toLowerCase();
     const existingRec = existingRecordsMap.get(userId);
-    const prevStatus = existingRec ? String(existingRec.status || existingRec.attendanceStatus || '').toLowerCase() : null;
+    const prevStatus = existingRec
+      ? String(
+          existingRec.status || existingRec.attendanceStatus || ''
+        ).toLowerCase()
+      : null;
 
     if (prevStatus && prevStatus === newStatus) {
       return;
     }
 
-    const statDoc = modifiedStatsMap.get(userId) || existingStatsMap.get(userId) || {
-      $id: generateShortStatId(userId, batchId, yearMonth),
-      userId,
-      batchId,
-      yearMonth,
-      workingDays: 0,
-      presentDays: 0,
-      absentDays: 0,
-      casualLeaves: 0,
-      sickLeaves: 0,
-      specialLeaves: 0,
-      onDutyLeaves: 0,
-      halfDays: 0,
-      lateDays: 0,
-      totalPresent: 0,
-      attendancePercentage: 0,
-    };
+    const statDoc = modifiedStatsMap.get(userId) ||
+      existingStatsMap.get(userId) || {
+        $id: generateShortStatId(userId, batchId, yearMonth),
+        userId,
+        batchId,
+        yearMonth,
+        workingDays: 0,
+        presentDays: 0,
+        absentDays: 0,
+        casualLeaves: 0,
+        sickLeaves: 0,
+        specialLeaves: 0,
+        onDutyLeaves: 0,
+        halfDays: 0,
+        lateDays: 0,
+        totalPresent: 0,
+        attendancePercentage: 0,
+      };
 
     if (prevStatus) {
       applyStatusChange(statDoc, prevStatus, -1);
@@ -1101,9 +1401,17 @@ export const updateIncrementalMonthlyAttendanceStats = async (
 
     applyStatusChange(statDoc, newStatus, 1);
 
-    const totalPresent = (statDoc.presentDays || 0) + (statDoc.casualLeaves || 0) + (statDoc.sickLeaves || 0) + (statDoc.specialLeaves || 0) + (statDoc.onDutyLeaves || 0);
+    const totalPresent =
+      (statDoc.presentDays || 0) +
+      (statDoc.casualLeaves || 0) +
+      (statDoc.sickLeaves || 0) +
+      (statDoc.specialLeaves || 0) +
+      (statDoc.onDutyLeaves || 0);
     const workingDays = statDoc.workingDays || 0;
-    const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+    const attendancePercentage =
+      workingDays > 0
+        ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+        : 0;
 
     statDoc.totalPresent = totalPresent;
     statDoc.attendancePercentage = attendancePercentage;
@@ -1114,7 +1422,15 @@ export const updateIncrementalMonthlyAttendanceStats = async (
 
   const statsToUpsert = Array.from(modifiedStatsMap.values());
   if (statsToUpsert.length > 0) {
-    await bulkUpsertDocuments(tablesDB, DB_ID, MONTHLY_STATS_COL, statsToUpsert, logger);
+    await bulkUpsertDocuments(
+      tablesDB,
+      DB_ID,
+      MONTHLY_STATS_COL,
+      statsToUpsert,
+      logger
+    );
   }
-  logger(`[updateIncrementalMonthlyAttendanceStats] Done in ${Date.now() - t0}ms`);
+  logger(
+    `[updateIncrementalMonthlyAttendanceStats] Done in ${Date.now() - t0}ms`
+  );
 };

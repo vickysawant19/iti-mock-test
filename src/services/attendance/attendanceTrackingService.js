@@ -328,7 +328,7 @@ class AttendanceTrackingService {
     const yearFiltered = targetYear
       ? normalized.filter((r) => {
           if (!r.date) return false;
-          const y = new Date(r.date).getFullYear();
+          const y = Number(String(r.date).substring(0, 4));
           return y === Number(targetYear);
         })
       : normalized;
@@ -339,7 +339,13 @@ class AttendanceTrackingService {
     const sickDates = [];
 
     yearFiltered.forEach((rec) => {
-      if (rec.verificationStatus === "PENDING") return;
+      if (
+        rec.verificationStatus === "PENDING" ||
+        rec.verificationStatus === "REJECTED" ||
+        rec.dayType === DAY_TYPES.HOLIDAY
+      ) {
+        return;
+      }
       if (rec.attendanceStatus === ATTENDANCE_STATUS.LEAVE) {
         if (rec.leaveType === LEAVE_TYPES.CASUAL) {
           clUsed += 1;

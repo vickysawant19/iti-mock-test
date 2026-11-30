@@ -44,8 +44,11 @@ const StatsDiscrepancyModal = ({
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                Monthly Stats Discrepancy Report
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <span>Stats Sync Audit</span>
+                <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider rounded-full bg-amber-200/80 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                  Health Check
+                </span>
               </h2>
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Month: <span className="text-amber-700 dark:text-amber-400 font-bold">{yearMonth}</span> • {mismatches.length} mismatch(es) detected

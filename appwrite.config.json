@@ -183,101 +183,6 @@
     ],
     "tables": [
         {
-            "$id": "push_subscriptions",
-            "$permissions": [
-                "read(\"users\")",
-                "create(\"users\")",
-                "update(\"users\")",
-                "delete(\"users\")",
-                "read(\"any\")",
-                "create(\"any\")"
-            ],
-            "databaseId": "itimocktest",
-            "name": "push_subscriptions",
-            "enabled": true,
-            "rowSecurity": false,
-            "columns": [
-                {
-                    "key": "userId",
-                    "type": "string",
-                    "required": true,
-                    "array": false,
-                    "size": 255,
-                    "default": null,
-                    "encrypt": false
-                },
-                {
-                    "key": "batchIds",
-                    "type": "string",
-                    "required": false,
-                    "array": true,
-                    "size": 255,
-                    "default": null,
-                    "encrypt": false
-                },
-                {
-                    "key": "endpoint",
-                    "type": "string",
-                    "required": true,
-                    "array": false,
-                    "size": 512,
-                    "default": null,
-                    "encrypt": false
-                },
-                {
-                    "key": "subscriptionJson",
-                    "type": "string",
-                    "required": true,
-                    "array": false,
-                    "size": 4096,
-                    "default": null,
-                    "encrypt": false
-                },
-                {
-                    "key": "createdAt",
-                    "type": "string",
-                    "required": false,
-                    "array": false,
-                    "size": 64,
-                    "default": null,
-                    "encrypt": false
-                },
-                {
-                    "key": "updatedAt",
-                    "type": "string",
-                    "required": false,
-                    "array": false,
-                    "size": 64,
-                    "default": null,
-                    "encrypt": false
-                }
-            ],
-            "indexes": [
-                {
-                    "key": "idx_endpoint",
-                    "type": "key",
-                    "status": "available",
-                    "attributes": [
-                        "endpoint"
-                    ],
-                    "orders": [
-                        "ASC"
-                    ]
-                },
-                {
-                    "key": "idx_userId",
-                    "type": "key",
-                    "status": "available",
-                    "attributes": [
-                        "userId"
-                    ],
-                    "orders": [
-                        "ASC"
-                    ]
-                }
-            ]
-        },
-        {
             "$id": "667e7755002efc107f60",
             "$permissions": [
                 "read(\"users\")",
@@ -1677,12 +1582,7 @@
         {
             "$id": "newAttendance",
             "$permissions": [
-                "create(\"users\")",
-                "read(\"users\")",
-                "update(\"users\")",
-                "delete(\"users\")",
-                "create(\"any\")",
-                "read(\"any\")"
+                "read(\"users\")"
             ],
             "databaseId": "itimocktest",
             "name": "newAttendance",
@@ -1822,6 +1722,41 @@
                     "size": 50,
                     "default": null,
                     "encrypt": false
+                },
+                {
+                    "key": "verificationStatus",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 20,
+                    "default": "VERIFIED",
+                    "encrypt": false
+                },
+                {
+                    "key": "verifiedBy",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 50,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "verifiedAt",
+                    "type": "datetime",
+                    "required": false,
+                    "array": false,
+                    "default": null,
+                    "format": ""
+                },
+                {
+                    "key": "rejectionReason",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 500,
+                    "default": null,
+                    "encrypt": false
                 }
             ],
             "indexes": [
@@ -1921,6 +1856,16 @@
                         "ASC",
                         "ASC"
                     ]
+                },
+                {
+                    "key": "idx_batch_verificationStatus",
+                    "type": "key",
+                    "status": "available",
+                    "columns": [
+                        "batchId",
+                        "verificationStatus"
+                    ],
+                    "orders": []
                 }
             ]
         },
@@ -2032,16 +1977,26 @@
                         "ASC",
                         "DESC"
                     ]
+                },
+                {
+                    "key": "idx_unique_batch_date",
+                    "type": "unique",
+                    "status": "available",
+                    "columns": [
+                        "batchId",
+                        "date"
+                    ],
+                    "orders": [
+                        "ASC",
+                        "ASC"
+                    ]
                 }
             ]
         },
         {
             "$id": "holidayDays",
             "$permissions": [
-                "create(\"users\")",
                 "read(\"users\")",
-                "update(\"users\")",
-                "delete(\"users\")",
                 "read(\"any\")"
             ],
             "databaseId": "itimocktest",
@@ -2079,8 +2034,8 @@
             ],
             "indexes": [
                 {
-                    "key": "idx_batch_date",
-                    "type": "key",
+                    "key": "idx_unique_batch_date",
+                    "type": "unique",
                     "status": "available",
                     "columns": [
                         "batchId",
@@ -2088,7 +2043,7 @@
                     ],
                     "orders": [
                         "ASC",
-                        "ASC"
+                        "DESC"
                     ]
                 }
             ]
@@ -3128,9 +3083,7 @@
                 "create(\"users\")",
                 "read(\"users\")",
                 "update(\"users\")",
-                "delete(\"users\")",
-                "create(\"any\")",
-                "read(\"any\")"
+                "delete(\"users\")"
             ],
             "databaseId": "itimocktest",
             "name": "monthlyAttendanceStats",
@@ -3298,6 +3251,101 @@
                     ],
                     "orders": [
                         "ASC",
+                        "ASC"
+                    ]
+                }
+            ]
+        },
+        {
+            "$id": "push_subscriptions",
+            "$permissions": [
+                "read(\"users\")",
+                "create(\"users\")",
+                "update(\"users\")",
+                "delete(\"users\")",
+                "read(\"any\")",
+                "create(\"any\")"
+            ],
+            "databaseId": "itimocktest",
+            "name": "push_subscriptions",
+            "enabled": true,
+            "rowSecurity": false,
+            "columns": [
+                {
+                    "key": "userId",
+                    "type": "string",
+                    "required": true,
+                    "array": false,
+                    "size": 255,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "batchIds",
+                    "type": "string",
+                    "required": false,
+                    "array": true,
+                    "size": 255,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "endpoint",
+                    "type": "string",
+                    "required": true,
+                    "array": false,
+                    "size": 512,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "subscriptionJson",
+                    "type": "string",
+                    "required": true,
+                    "array": false,
+                    "size": 4096,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "createdAt",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 64,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "updatedAt",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 64,
+                    "default": null,
+                    "encrypt": false
+                }
+            ],
+            "indexes": [
+                {
+                    "key": "idx_endpoint",
+                    "type": "key",
+                    "status": "available",
+                    "columns": [
+                        "endpoint"
+                    ],
+                    "orders": [
+                        "ASC"
+                    ]
+                },
+                {
+                    "key": "idx_userId",
+                    "type": "key",
+                    "status": "available",
+                    "columns": [
+                        "userId"
+                    ],
+                    "orders": [
                         "ASC"
                     ]
                 }

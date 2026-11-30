@@ -18,7 +18,7 @@ class NewAttendanceService {
       const firstResponse = await this.database.listRows({
         databaseId: conf.databaseId,
         tableId: conf.newAttendanceCollectionId,
-        queries: [...queries, Query.limit(limit), Query.offset(0)]
+        queries: [...queries, Query.limit(limit), Query.offset(0)],
       });
 
       const total = firstResponse.total;
@@ -37,7 +37,11 @@ class NewAttendanceService {
         this.database.listRows({
           databaseId: conf.databaseId,
           tableId: conf.newAttendanceCollectionId,
-          queries: [...queries, Query.limit(limit), Query.offset((i + 1) * limit)]
+          queries: [
+            ...queries,
+            Query.limit(limit),
+            Query.offset((i + 1) * limit),
+          ],
         }),
       );
 
@@ -65,7 +69,7 @@ class NewAttendanceService {
         Query.equal("userId", userId),
         Query.equal("batchId", batchId),
         Query.orderDesc("date"),
-        ...additionalQueries
+        ...additionalQueries,
       ];
 
       const result = (await this.fetchAllDocuments(queries)).documents;
@@ -130,7 +134,7 @@ class NewAttendanceService {
           Query.equal("batchId", batchId),
           Query.equal("date", this.formatDate(date)),
           Query.limit(1),
-        ]
+        ],
       });
       return data.rows.length > 0 ? data.rows[0] : null;
     } catch (error) {
@@ -167,7 +171,7 @@ class NewAttendanceService {
           Query.orderDesc("date"),
           Query.limit(limit),
           Query.offset(offset),
-        ]
+        ],
       });
       return data;
     } catch (error) {
@@ -268,7 +272,7 @@ class NewAttendanceService {
       verifiedAt,
       rejectionReason,
     },
-    skipStats = false
+    skipStats = false,
   ) {
     try {
       // Ensure date is in YYYY-MM-DD format (10 characters)
@@ -280,12 +284,15 @@ class NewAttendanceService {
         batchId,
         tradeId,
         date: formattedDate,
-        status: status || (attendanceStatus ? attendanceStatus.toLowerCase() : "present"),
+        status:
+          status ||
+          (attendanceStatus ? attendanceStatus.toLowerCase() : "present"),
         remarks,
         markedAt: markedAt || new Date().toISOString(),
         markedBy,
         dayType: dayType || "WORKING",
-        attendanceStatus: attendanceStatus || (status ? status.toUpperCase() : "PRESENT"),
+        attendanceStatus:
+          attendanceStatus || (status ? status.toUpperCase() : "PRESENT"),
         leaveType: leaveType || null,
         source: source || "MANUAL",
         holidayId: holidayId || null,
@@ -298,7 +305,7 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody || "{}");
@@ -347,12 +354,14 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody || "{}");
       if (!resData.success) {
-        throw new Error(resData.error || "Failed to verify attendance requests");
+        throw new Error(
+          resData.error || "Failed to verify attendance requests",
+        );
       }
 
       return resData.data;
@@ -365,21 +374,29 @@ class NewAttendanceService {
   // Create multiple attendance records via cloud function using Bulk API
   async createMultipleAttendance(attendanceRecords) {
     try {
+      const normalizedRecords = Array.isArray(attendanceRecords)
+        ? attendanceRecords.map((record) => ({
+            ...record,
+            date: this.formatDate(record?.date),
+          }))
+        : [];
       const functions = appwriteService.getFunctions();
       const payload = JSON.stringify({
         action: "createMultipleAttendance",
-        attendanceRecords
+        attendanceRecords: normalizedRecords,
       });
 
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
-      
+
       const resData = JSON.parse(response.responseBody);
       if (!resData.success) {
-        throw new Error(resData.error || "Failed to create multiple attendance");
+        throw new Error(
+          resData.error || "Failed to create multiple attendance",
+        );
       }
 
       return resData.data;
@@ -397,7 +414,11 @@ class NewAttendanceService {
       }
 
       if (updates.status && !updates.attendanceStatus) {
-        const { attendanceStatus, leaveType } = attendanceTrackingService.resolveStatusPair(updates.status, updates.leaveType);
+        const { attendanceStatus, leaveType } =
+          attendanceTrackingService.resolveStatusPair(
+            updates.status,
+            updates.leaveType,
+          );
         if (attendanceStatus) {
           updates.attendanceStatus = attendanceStatus;
           updates.leaveType = leaveType || null;
@@ -416,13 +437,13 @@ class NewAttendanceService {
       const payload = JSON.stringify({
         action: "updateAttendance",
         documentId,
-        updates
+        updates,
       });
 
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody);
@@ -462,7 +483,7 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody);
@@ -483,27 +504,32 @@ class NewAttendanceService {
       }
 
       // Fetch records before deleting to get userId and batchId
-      const recordsToQuery = await this.database.listRows({
-        databaseId: conf.databaseId,
-        tableId: conf.newAttendanceCollectionId,
-        queries: [Query.equal("$id", documentIds), Query.limit(100)]
-      }).then(res => res.rows || []).catch(() => []);
+      const recordsToQuery = await this.database
+        .listRows({
+          databaseId: conf.databaseId,
+          tableId: conf.newAttendanceCollectionId,
+          queries: [Query.equal("$id", documentIds), Query.limit(100)],
+        })
+        .then((res) => res.rows || [])
+        .catch(() => []);
 
       const functions = appwriteService.getFunctions();
       const payload = JSON.stringify({
         action: "deleteMultipleAttendance",
-        documentIds
+        documentIds,
       });
 
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
-      
+
       const resData = JSON.parse(response.responseBody);
       if (!resData.success) {
-        throw new Error(resData.error || "Failed to delete multiple attendance");
+        throw new Error(
+          resData.error || "Failed to delete multiple attendance",
+        );
       }
 
       return resData.data.deletedIds;
@@ -530,7 +556,7 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody || "{}");
@@ -557,7 +583,15 @@ class NewAttendanceService {
     startDate = null,
     endDate = null,
   ) {
-    if (!userId || !batchId) return { total: 0, presentDays: 0, absentDays: 0, lateDays: 0, workingDays: 0, percentage: 0 };
+    if (!userId || !batchId)
+      return {
+        total: 0,
+        presentDays: 0,
+        absentDays: 0,
+        lateDays: 0,
+        workingDays: 0,
+        percentage: 0,
+      };
     try {
       const queries = [
         Query.equal("userId", userId),
@@ -576,7 +610,8 @@ class NewAttendanceService {
 
       const response = await this.database.listRows({
         databaseId: conf.databaseId,
-        tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+        tableId:
+          conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
         queries,
       });
 
@@ -585,24 +620,74 @@ class NewAttendanceService {
         const baseQueries = [
           Query.equal("userId", userId),
           Query.equal("batchId", batchId),
-          Query.select(["$id", "userId", "date", "status", "attendanceStatus", "leaveType", "dayType"]),
+          Query.select([
+            "$id",
+            "userId",
+            "date",
+            "status",
+            "attendanceStatus",
+            "leaveType",
+            "dayType",
+            "verificationStatus",
+          ]),
         ];
-        if (startDate) baseQueries.push(Query.greaterThanEqual("date", this.formatDate(startDate)));
-        if (endDate) baseQueries.push(Query.lessThanEqual("date", this.formatDate(endDate)));
+        if (startDate)
+          baseQueries.push(
+            Query.greaterThanEqual("date", this.formatDate(startDate)),
+          );
+        if (endDate)
+          baseQueries.push(
+            Query.lessThanEqual("date", this.formatDate(endDate)),
+          );
 
         const attendanceDocs = await this.fetchAllDocuments(baseQueries);
+        const docs = attendanceDocs.documents || [];
+        if (docs.length === 0) {
+          return {
+            total: 0,
+            workingDays: 0,
+            presentDays: 0,
+            rawPresentDays: 0,
+            totalPresent: 0,
+            absentDays: 0,
+            casualLeaves: 0,
+            sickLeaves: 0,
+            specialLeaves: 0,
+            onDutyLeaves: 0,
+            halfDays: 0,
+            lateDays: 0,
+            holidayDays: 0,
+            leaveDays: 0,
+            leaveBreakdown: { CASUAL: 0, SICK: 0, SPECIAL: 0, ON_DUTY: 0 },
+            percentage: 0,
+          };
+        }
+
         const computed = attendanceAnalyticsService.computeStats({
-          records: attendanceDocs.documents,
-          startDate,
-          endDate,
+          records: docs,
         });
+        const casualLeaves = computed.leaveBreakdown?.CASUAL || 0;
+        const sickLeaves = computed.leaveBreakdown?.SICK || 0;
+        const specialLeaves = computed.leaveBreakdown?.SPECIAL || 0;
+        const onDutyLeaves = computed.leaveBreakdown?.ON_DUTY || 0;
+        const rawPresentDays = Math.max(
+          0,
+          (computed.presentDays || 0) - (computed.leaveDays || 0),
+        );
 
         return {
-          total: computed.workingDays || attendanceDocs.total,
-          presentDays: computed.presentDays,
-          absentDays: computed.absentDays,
-          lateDays: computed.lateDays,
+          total: computed.workingDays,
           workingDays: computed.workingDays,
+          presentDays: computed.presentDays,
+          rawPresentDays,
+          totalPresent: computed.presentDays,
+          absentDays: computed.absentDays,
+          casualLeaves,
+          sickLeaves,
+          specialLeaves,
+          onDutyLeaves,
+          halfDays: computed.halfDays || 0,
+          lateDays: computed.lateDays || 0,
           holidayDays: computed.holidayDays,
           leaveDays: computed.leaveDays,
           leaveBreakdown: computed.leaveBreakdown,
@@ -610,30 +695,41 @@ class NewAttendanceService {
         };
       }
 
-      let workingDays = 0, presentDays = 0, absentDays = 0;
-      let casualLeaves = 0, sickLeaves = 0, specialLeaves = 0, onDutyLeaves = 0;
-      let halfDays = 0, lateDays = 0, totalPresent = 0;
+      let workingDays = 0,
+        presentDays = 0,
+        absentDays = 0;
+      let casualLeaves = 0,
+        sickLeaves = 0,
+        specialLeaves = 0,
+        onDutyLeaves = 0;
+      let halfDays = 0,
+        lateDays = 0,
+        totalPresent = 0;
 
       response.rows.forEach((row) => {
-        workingDays += (row.workingDays || 0);
-        presentDays += (row.presentDays || 0);
-        absentDays += (row.absentDays || 0);
-        casualLeaves += (row.casualLeaves || 0);
-        sickLeaves += (row.sickLeaves || 0);
-        specialLeaves += (row.specialLeaves || 0);
-        onDutyLeaves += (row.onDutyLeaves || 0);
-        halfDays += (row.halfDays || 0);
-        lateDays += (row.lateDays || 0);
-        totalPresent += (row.totalPresent || 0);
+        workingDays += row.workingDays || 0;
+        presentDays += row.presentDays || 0;
+        absentDays += row.absentDays || 0;
+        casualLeaves += row.casualLeaves || 0;
+        sickLeaves += row.sickLeaves || 0;
+        specialLeaves += row.specialLeaves || 0;
+        onDutyLeaves += row.onDutyLeaves || 0;
+        halfDays += row.halfDays || 0;
+        lateDays += row.lateDays || 0;
+        totalPresent += row.totalPresent || 0;
       });
 
-      const percentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+      const percentage =
+        workingDays > 0
+          ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+          : 0;
 
       return {
         total: workingDays,
         workingDays,
         presentDays: totalPresent,
         rawPresentDays: presentDays,
+        totalPresent,
         absentDays,
         casualLeaves,
         sickLeaves,
@@ -651,7 +747,10 @@ class NewAttendanceService {
         percentage,
       };
     } catch (error) {
-      console.error("[newAttendanceService] getStudentAttendanceStats error:", error);
+      console.error(
+        "[newAttendanceService] getStudentAttendanceStats error:",
+        error,
+      );
       throw error;
     }
   }
@@ -666,7 +765,12 @@ class NewAttendanceService {
     return chunks;
   }
 
-  async getBatchPresentCountsForStudents(studentIds, batchId, startDate = null, endDate = null) {
+  async getBatchPresentCountsForStudents(
+    studentIds,
+    batchId,
+    startDate = null,
+    endDate = null,
+  ) {
     if (!batchId || !studentIds?.length) return {};
     try {
       const studentChunks = this.chunkArray(studentIds, 25);
@@ -676,13 +780,24 @@ class NewAttendanceService {
           const queries = [
             Query.equal("batchId", batchId),
             Query.equal("userId", chunk),
-            Query.select(["$id", "userId", "status", "attendanceStatus", "leaveType", "dayType"]),
+            Query.select([
+              "$id",
+              "userId",
+              "status",
+              "attendanceStatus",
+              "leaveType",
+              "dayType",
+            ]),
           ];
-          if (startDate) queries.push(Query.greaterThanEqual("date", this.formatDate(startDate)));
-          if (endDate)   queries.push(Query.lessThanEqual("date", this.formatDate(endDate)));
+          if (startDate)
+            queries.push(
+              Query.greaterThanEqual("date", this.formatDate(startDate)),
+            );
+          if (endDate)
+            queries.push(Query.lessThanEqual("date", this.formatDate(endDate)));
 
           return this.fetchAllDocuments(queries);
-        })
+        }),
       );
 
       const counts = {};
@@ -706,7 +821,9 @@ class NewAttendanceService {
           const dayType = (row.dayType || "").toUpperCase();
           if (dayType === "HOLIDAY") return;
 
-          const status = String(row.attendanceStatus || row.status || "").toLowerCase();
+          const status = String(
+            row.attendanceStatus || row.status || "",
+          ).toLowerCase();
 
           if (status === "present" || status === "p") {
             counts[sid].presentDays += 1;
@@ -734,13 +851,21 @@ class NewAttendanceService {
 
       return counts;
     } catch (error) {
-      console.error("[newAttendanceService] getBatchPresentCountsForStudents error:", error);
+      console.error(
+        "[newAttendanceService] getBatchPresentCountsForStudents error:",
+        error,
+      );
       return {};
     }
   }
 
   // Optimized Batch Student Stats: Fetches batch attendance in parallel chunks of 25 students & computes per-student stats in memory
-  async getBatchCumulativeStudentStats(studentIds, batchId, startDate = null, endDate = null) {
+  async getBatchCumulativeStudentStats(
+    studentIds,
+    batchId,
+    startDate = null,
+    endDate = null,
+  ) {
     if (!batchId || !studentIds?.length) return new Map();
 
     // If startDate > endDate (e.g. batch started in April and requesting stats before April), return zeroes
@@ -774,18 +899,31 @@ class NewAttendanceService {
           const baseQueries = [
             Query.equal("batchId", batchId),
             Query.equal("userId", chunk),
-            Query.select(["$id", "userId", "date", "status", "attendanceStatus", "leaveType", "dayType"]),
+            Query.select([
+              "$id",
+              "userId",
+              "date",
+              "status",
+              "attendanceStatus",
+              "leaveType",
+              "dayType",
+              "verificationStatus",
+            ]),
           ];
 
           if (startDate) {
-            baseQueries.push(Query.greaterThanEqual("date", this.formatDate(startDate)));
+            baseQueries.push(
+              Query.greaterThanEqual("date", this.formatDate(startDate)),
+            );
           }
           if (endDate) {
-            baseQueries.push(Query.lessThanEqual("date", this.formatDate(endDate)));
+            baseQueries.push(
+              Query.lessThanEqual("date", this.formatDate(endDate)),
+            );
           }
 
           return this.fetchAllDocuments(baseQueries);
-        })
+        }),
       );
 
       const userRecordsMap = new Map();
@@ -801,16 +939,49 @@ class NewAttendanceService {
 
       const resultMap = new Map();
       userRecordsMap.forEach((userDocs, userId) => {
+        if (!userDocs || userDocs.length === 0) {
+          resultMap.set(userId, {
+            total: 0,
+            presentDays: 0,
+            rawPresentDays: 0,
+            totalPresent: 0,
+            absentDays: 0,
+            casualLeaves: 0,
+            sickLeaves: 0,
+            specialLeaves: 0,
+            onDutyLeaves: 0,
+            lateDays: 0,
+            workingDays: 0,
+            holidayDays: 0,
+            leaveDays: 0,
+            leaveBreakdown: { CASUAL: 0, SICK: 0, SPECIAL: 0, ON_DUTY: 0 },
+            percentage: 0,
+          });
+          return;
+        }
+
         const computed = attendanceAnalyticsService.computeStats({
           records: userDocs,
-          startDate,
-          endDate,
         });
+        const casualLeaves = computed.leaveBreakdown?.CASUAL || 0;
+        const sickLeaves = computed.leaveBreakdown?.SICK || 0;
+        const specialLeaves = computed.leaveBreakdown?.SPECIAL || 0;
+        const onDutyLeaves = computed.leaveBreakdown?.ON_DUTY || 0;
+        const rawPresentDays = Math.max(
+          0,
+          (computed.presentDays || 0) - (computed.leaveDays || 0),
+        );
 
         resultMap.set(userId, {
           total: computed.workingDays,
-          presentDays: computed.presentDays,
+          presentDays: rawPresentDays,
+          rawPresentDays,
+          totalPresent: computed.presentDays,
           absentDays: computed.absentDays,
+          casualLeaves,
+          sickLeaves,
+          specialLeaves,
+          onDutyLeaves,
           lateDays: computed.lateDays,
           workingDays: computed.workingDays,
           holidayDays: computed.holidayDays,
@@ -822,14 +993,25 @@ class NewAttendanceService {
 
       return resultMap;
     } catch (error) {
-      console.error("[newAttendanceService] getBatchCumulativeStudentStats error:", error);
+      console.error(
+        "[newAttendanceService] getBatchCumulativeStudentStats error:",
+        error,
+      );
       return new Map();
     }
   }
 
   // Get batch attendance statistics for a specific date
   async getBatchAttendanceStats(batchId, date) {
-    if (!batchId) return { total: 0, present: 0, absent: 0, late: 0, holiday: 0, percentage: 0 };
+    if (!batchId)
+      return {
+        total: 0,
+        present: 0,
+        absent: 0,
+        late: 0,
+        holiday: 0,
+        percentage: 0,
+      };
     try {
       const formattedDate = this.formatDate(date);
 
@@ -839,7 +1021,9 @@ class NewAttendanceService {
       ];
 
       const data = await this.fetchAllDocuments(queries);
-      const computed = attendanceAnalyticsService.computeStats({ records: data.documents });
+      const computed = attendanceAnalyticsService.computeStats({
+        records: data.documents,
+      });
 
       return {
         total: computed.workingDays || data.total,
@@ -859,7 +1043,15 @@ class NewAttendanceService {
 
   // Mark batch attendance via cloud function using Bulk API
   async markBatchAttendance(batchId, date, attendanceData) {
-    if (!batchId) return { success: [], errors: [], total: 0, created: 0, updated: 0, failed: 0 };
+    if (!batchId)
+      return {
+        success: [],
+        errors: [],
+        total: 0,
+        created: 0,
+        updated: 0,
+        failed: 0,
+      };
     try {
       const formattedDate = this.formatDate(date);
 
@@ -880,13 +1072,13 @@ class NewAttendanceService {
         action: "markBatchAttendance",
         batchId,
         date: formattedDate,
-        attendanceData
+        attendanceData,
       });
 
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       let resData = {};
@@ -894,7 +1086,9 @@ class NewAttendanceService {
         resData = JSON.parse(response.responseBody || "{}");
       } catch (parseErr) {
         console.error("markBatchAttendance execution raw response:", response);
-        throw new Error(`Cloud execution failed with status: ${response.status || "unknown"}`);
+        throw new Error(
+          `Cloud execution failed with status: ${response.status || "unknown"}`,
+        );
       }
 
       if (Array.isArray(resData.logs) && resData.logs.length > 0) {
@@ -945,7 +1139,7 @@ class NewAttendanceService {
     batchId,
     status,
     startDate = null,
-    endDate = null
+    endDate = null,
   ) {
     if (!userId || !batchId || !status) return 0;
     try {
@@ -955,11 +1149,13 @@ class NewAttendanceService {
         Query.equal("batchId", batchId),
         Query.equal("dayType", "WORKING"),
         Query.equal("attendanceStatus", upperStatus),
-        Query.limit(1)
+        Query.limit(1),
       ];
 
       if (startDate) {
-        queries.push(Query.greaterThanEqual("date", this.formatDate(startDate)));
+        queries.push(
+          Query.greaterThanEqual("date", this.formatDate(startDate)),
+        );
       }
       if (endDate) {
         queries.push(Query.lessThanEqual("date", this.formatDate(endDate)));
@@ -968,9 +1164,9 @@ class NewAttendanceService {
       const response = await this.database.listRows({
         databaseId: conf.databaseId,
         tableId: conf.newAttendanceCollectionId,
-        queries
+        queries,
       });
-      
+
       return response.total;
     } catch (error) {
       console.error("Error fetching attendance count:", error);
@@ -1010,12 +1206,15 @@ class NewAttendanceService {
         }
 
         userAttendance[doc.userId].total++;
-        const st = String(doc.attendanceStatus || doc.status || "").toLowerCase();
+        const st = String(
+          doc.attendanceStatus || doc.status || "",
+        ).toLowerCase();
         const dt = String(doc.dayType || "").toUpperCase();
         if (st === "present") userAttendance[doc.userId].present++;
         else if (st === "late") userAttendance[doc.userId].late++;
         else if (st === "absent") userAttendance[doc.userId].absent++;
-        if (dt === "HOLIDAY" || st === "holiday") userAttendance[doc.userId].holiday++;
+        if (dt === "HOLIDAY" || st === "holiday")
+          userAttendance[doc.userId].holiday++;
       });
 
       // Calculate percentage and filter
@@ -1057,7 +1256,7 @@ class NewAttendanceService {
           Query.equal("batchId", batchId),
           Query.equal("date", formattedDate),
           Query.limit(1),
-        ]
+        ],
       });
       return data.rows.length > 0;
     } catch (error) {
@@ -1139,10 +1338,16 @@ class NewAttendanceService {
         const documents = response.documents;
 
         const presentCount = documents.filter(
-          (doc) => (doc.attendanceStatus ? doc.attendanceStatus.toLowerCase() : doc.status) === "present",
+          (doc) =>
+            (doc.attendanceStatus
+              ? doc.attendanceStatus.toLowerCase()
+              : doc.status) === "present",
         ).length;
         const absentCount = documents.filter(
-          (doc) => (doc.attendanceStatus ? doc.attendanceStatus.toLowerCase() : doc.status) === "absent",
+          (doc) =>
+            (doc.attendanceStatus
+              ? doc.attendanceStatus.toLowerCase()
+              : doc.status) === "absent",
         ).length;
 
         const totalMarked = presentCount + absentCount;
@@ -1226,7 +1431,12 @@ class NewAttendanceService {
    * Recalculate and upsert monthly pre-aggregated attendance stats for a single (userId, batchId, yearMonth).
    * Document ID in monthlyAttendanceStats: `${userId}_${batchId}_${yearMonth}`
    */
-  async syncMonthlyAttendanceStats(userId, batchId, dateStr, enrollmentDate = null) {
+  async syncMonthlyAttendanceStats(
+    userId,
+    batchId,
+    dateStr,
+    enrollmentDate = null,
+  ) {
     if (!userId || !batchId || !dateStr) return null;
     const yearMonth = String(dateStr).substring(0, 7); // "YYYY-MM"
     const docId = `${userId}_${batchId}_${yearMonth}`;
@@ -1244,13 +1454,20 @@ class NewAttendanceService {
               Query.limit(1),
             ],
           });
-          enrollDate = bsRes.rows?.[0]?.enrollmentDate || bsRes.rows?.[0]?.joinedAt || null;
-        } catch { /* ignore */ }
+          enrollDate =
+            bsRes.rows?.[0]?.enrollmentDate ||
+            bsRes.rows?.[0]?.joinedAt ||
+            null;
+        } catch {
+          /* ignore */
+        }
       }
 
       const getEnrollmentDateStr = (raw) => {
         if (!raw) return null;
-        const m = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+        const m = String(raw)
+          .trim()
+          .match(/^(\d{4}-\d{2}-\d{2})/);
         return m ? m[1] : null;
       };
 
@@ -1296,7 +1513,7 @@ class NewAttendanceService {
           ],
         });
         activeHolidayDates = new Set(
-          (holidaysRes.rows || []).map((h) => String(h.date).substring(0, 10))
+          (holidaysRes.rows || []).map((h) => String(h.date).substring(0, 10)),
         );
       } catch {}
 
@@ -1304,7 +1521,9 @@ class NewAttendanceService {
         const dStr = String(row.date).substring(0, 10);
         if (activeHolidayDates.has(dStr)) return;
 
-        const s = String(row.status || row.attendanceStatus || "").toLowerCase();
+        const s = String(
+          row.status || row.attendanceStatus || "",
+        ).toLowerCase();
         if (s === "present" || s === "p") presentDays++;
         else if (s === "absent" || s === "a") absentDays++;
         else if (s === "casual" || s === "cl") casualLeaves++;
@@ -1315,9 +1534,21 @@ class NewAttendanceService {
         else if (s === "late" || s === "l") lateDays++;
       });
 
-      const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
-      const workingDays = presentDays + absentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves + halfDays + lateDays;
-      const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+      const totalPresent =
+        presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+      const workingDays =
+        presentDays +
+        absentDays +
+        casualLeaves +
+        sickLeaves +
+        specialLeaves +
+        onDutyLeaves +
+        halfDays +
+        lateDays;
+      const attendancePercentage =
+        workingDays > 0
+          ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+          : 0;
 
       const payload = {
         userId,
@@ -1340,20 +1571,25 @@ class NewAttendanceService {
       try {
         return await this.database.updateRow({
           databaseId: conf.databaseId,
-          tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+          tableId:
+            conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
           rowId: docId,
           data: payload,
         });
       } catch (err) {
         return await this.database.createRow({
           databaseId: conf.databaseId,
-          tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+          tableId:
+            conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
           rowId: docId,
           data: payload,
         });
       }
     } catch (error) {
-      console.error("[newAttendanceService] Failed to sync monthly attendance stats:", error);
+      console.error(
+        "[newAttendanceService] Failed to sync monthly attendance stats:",
+        error,
+      );
       return null;
     }
   }
@@ -1389,7 +1625,7 @@ class NewAttendanceService {
         student.userId,
         batchId,
         dateStr,
-        student.enrollmentDate
+        student.enrollmentDate,
       );
       if (res) syncedCount++;
     }
@@ -1402,7 +1638,8 @@ class NewAttendanceService {
    * Read-only detection method using 1 single batch query (0 per-student N+1 queries).
    */
   async verifyBatchMonthlyStats(batchId, yearMonth) {
-    if (!batchId || !yearMonth) return { hasDiscrepancies: false, mismatches: [], totalChecked: 0 };
+    if (!batchId || !yearMonth)
+      return { hasDiscrepancies: false, mismatches: [], totalChecked: 0 };
     try {
       const functions = appwriteService.getFunctions();
       const payload = JSON.stringify({
@@ -1414,7 +1651,7 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody);
@@ -1433,7 +1670,6 @@ class NewAttendanceService {
     }
   }
 
-
   /**
    * Fixes (recalculates & upserts) monthly attendance stats documents for specified mismatches.
    */
@@ -1450,7 +1686,7 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody);
@@ -1463,14 +1699,17 @@ class NewAttendanceService {
       console.error("fixBatchMonthlyStats error:", error);
       let fixedCount = 0;
       for (const m of mismatches) {
-        const res = await this.syncMonthlyAttendanceStats(m.userId, batchId, `${yearMonth}-01`, m.enrollmentDate);
+        const res = await this.syncMonthlyAttendanceStats(
+          m.userId,
+          batchId,
+          `${yearMonth}-01`,
+          m.enrollmentDate,
+        );
         if (res) fixedCount++;
       }
       return fixedCount;
     }
   }
-
-
 
   /**
    * Get pre-aggregated monthly stats for all students in a batch in 1 single fast query.
@@ -1481,15 +1720,27 @@ class NewAttendanceService {
     try {
       const response = await this.database.listRows({
         databaseId: conf.databaseId,
-        tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+        tableId:
+          conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
         queries: [
           Query.equal("batchId", batchId),
           Query.equal("yearMonth", yearMonth),
           Query.limit(500),
           Query.select([
-            "userId", "batchId", "yearMonth", "workingDays", "presentDays", "absentDays",
-            "casualLeaves", "sickLeaves", "specialLeaves", "onDutyLeaves", "halfDays", "lateDays",
-            "totalPresent", "attendancePercentage"
+            "userId",
+            "batchId",
+            "yearMonth",
+            "workingDays",
+            "presentDays",
+            "absentDays",
+            "casualLeaves",
+            "sickLeaves",
+            "specialLeaves",
+            "onDutyLeaves",
+            "halfDays",
+            "lateDays",
+            "totalPresent",
+            "attendancePercentage",
           ]),
         ],
       });
@@ -1500,7 +1751,10 @@ class NewAttendanceService {
       });
       return statsMap;
     } catch (error) {
-      console.error("[newAttendanceService] Error fetching batch monthly stats:", error);
+      console.error(
+        "[newAttendanceService] Error fetching batch monthly stats:",
+        error,
+      );
       return new Map();
     }
   }
@@ -1509,25 +1763,44 @@ class NewAttendanceService {
    * Get cumulative pre-aggregated stats for a batch across past months in 1 fast query.
    * Returns a Map: userId => { workingDays, presentDays, absentDays, totalPresent, percentage }
    */
-  async getBatchCumulativeMonthlyStats(batchId, beforeYearMonth) {
+  async getBatchCumulativeMonthlyStats(
+    batchId,
+    beforeYearMonth,
+    fromYearMonth = null,
+  ) {
     if (!batchId) return new Map();
     try {
       const queries = [
         Query.equal("batchId", batchId),
         Query.limit(1000),
         Query.select([
-          "userId", "batchId", "yearMonth", "workingDays", "presentDays", "absentDays",
-          "casualLeaves", "sickLeaves", "specialLeaves", "onDutyLeaves", "halfDays", "lateDays",
-          "totalPresent", "attendancePercentage"
+          "userId",
+          "batchId",
+          "yearMonth",
+          "workingDays",
+          "presentDays",
+          "absentDays",
+          "casualLeaves",
+          "sickLeaves",
+          "specialLeaves",
+          "onDutyLeaves",
+          "halfDays",
+          "lateDays",
+          "totalPresent",
+          "attendancePercentage",
         ]),
       ];
+      if (fromYearMonth) {
+        queries.push(Query.greaterThanEqual("yearMonth", fromYearMonth));
+      }
       if (beforeYearMonth) {
         queries.push(Query.lessThan("yearMonth", beforeYearMonth));
       }
 
       const response = await this.database.listRows({
         databaseId: conf.databaseId,
-        tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+        tableId:
+          conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
         queries,
       });
 
@@ -1546,25 +1819,33 @@ class NewAttendanceService {
           totalPresent: 0,
         };
 
-        current.workingDays += (row.workingDays || 0);
-        current.presentDays += (row.presentDays || 0);
-        current.absentDays += (row.absentDays || 0);
-        current.casualLeaves += (row.casualLeaves || 0);
-        current.sickLeaves += (row.sickLeaves || 0);
-        current.specialLeaves += (row.specialLeaves || 0);
-        current.onDutyLeaves += (row.onDutyLeaves || 0);
-        current.totalPresent += (row.totalPresent || 0);
+        current.workingDays += row.workingDays || 0;
+        current.presentDays += row.presentDays || 0;
+        current.absentDays += row.absentDays || 0;
+        current.casualLeaves += row.casualLeaves || 0;
+        current.sickLeaves += row.sickLeaves || 0;
+        current.specialLeaves += row.specialLeaves || 0;
+        current.onDutyLeaves += row.onDutyLeaves || 0;
+        current.totalPresent += row.totalPresent || 0;
 
         cumulativeMap.set(uid, current);
       });
 
       cumulativeMap.forEach((val) => {
-        val.percentage = val.workingDays > 0 ? parseFloat(((val.totalPresent / val.workingDays) * 100).toFixed(1)) : 0;
+        val.percentage =
+          val.workingDays > 0
+            ? parseFloat(
+                ((val.totalPresent / val.workingDays) * 100).toFixed(1),
+              )
+            : 0;
       });
 
       return cumulativeMap;
     } catch (error) {
-      console.error("[newAttendanceService] Error fetching cumulative monthly stats:", error);
+      console.error(
+        "[newAttendanceService] Error fetching cumulative monthly stats:",
+        error,
+      );
       return new Map();
     }
   }
@@ -1575,7 +1856,9 @@ class NewAttendanceService {
   async backfillBatchMonthlyStats(batchId) {
     if (!batchId) return false;
     try {
-      const allDailyDocs = await this.fetchAllDocuments([Query.equal("batchId", batchId)]);
+      const allDailyDocs = await this.fetchAllDocuments([
+        Query.equal("batchId", batchId),
+      ]);
       const userMonthGroupMap = new Map();
 
       (allDailyDocs.documents || []).forEach((doc) => {
@@ -1590,8 +1873,14 @@ class NewAttendanceService {
         const [userId, yearMonth] = key.split("_");
         const docId = `${userId}_${batchId}_${yearMonth}`;
 
-        let presentDays = 0, absentDays = 0, casualLeaves = 0;
-        let sickLeaves = 0, specialLeaves = 0, onDutyLeaves = 0, halfDays = 0, lateDays = 0;
+        let presentDays = 0,
+          absentDays = 0,
+          casualLeaves = 0;
+        let sickLeaves = 0,
+          specialLeaves = 0,
+          onDutyLeaves = 0,
+          halfDays = 0,
+          lateDays = 0;
 
         rows.forEach((r) => {
           const s = String(r.status || r.attendanceStatus || "").toLowerCase();
@@ -1605,9 +1894,25 @@ class NewAttendanceService {
           else if (s === "late" || s === "l") lateDays++;
         });
 
-        const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
-        const workingDays = presentDays + absentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves + halfDays + lateDays;
-        const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+        const totalPresent =
+          presentDays +
+          casualLeaves +
+          sickLeaves +
+          specialLeaves +
+          onDutyLeaves;
+        const workingDays =
+          presentDays +
+          absentDays +
+          casualLeaves +
+          sickLeaves +
+          specialLeaves +
+          onDutyLeaves +
+          halfDays +
+          lateDays;
+        const attendancePercentage =
+          workingDays > 0
+            ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+            : 0;
 
         const payload = {
           userId,
@@ -1630,24 +1935,33 @@ class NewAttendanceService {
         try {
           await this.database.updateRow({
             databaseId: conf.databaseId,
-            tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+            tableId:
+              conf.monthlyAttendanceStatsCollectionId ||
+              "monthlyAttendanceStats",
             rowId: docId,
             data: payload,
           });
         } catch (err) {
           await this.database.createRow({
             databaseId: conf.databaseId,
-            tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+            tableId:
+              conf.monthlyAttendanceStatsCollectionId ||
+              "monthlyAttendanceStats",
             rowId: docId,
             data: payload,
           });
         }
       }
 
-      console.log(`[newAttendanceService] Successfully backfilled monthly stats for batch: ${batchId}`);
+      console.log(
+        `[newAttendanceService] Successfully backfilled monthly stats for batch: ${batchId}`,
+      );
       return true;
     } catch (error) {
-      console.error("[newAttendanceService] Failed to backfill batch monthly stats:", error);
+      console.error(
+        "[newAttendanceService] Failed to backfill batch monthly stats:",
+        error,
+      );
       return false;
     }
   }
@@ -1665,17 +1979,22 @@ class NewAttendanceService {
       const response = await functions.createExecution(
         conf.userManageFunctionId,
         payload,
-        false
+        false,
       );
 
       const resData = JSON.parse(response.responseBody);
       if (!resData.success) {
-        throw new Error(resData.error || "Failed bulk migration of monthly stats");
+        throw new Error(
+          resData.error || "Failed bulk migration of monthly stats",
+        );
       }
 
       return resData.data;
     } catch (error) {
-      console.error("[newAttendanceService] Error triggering bulk monthly stats migration:", error);
+      console.error(
+        "[newAttendanceService] Error triggering bulk monthly stats migration:",
+        error,
+      );
       throw error;
     }
   }
@@ -1687,12 +2006,16 @@ class NewAttendanceService {
    */
   async backfillAllMonthlyAttendanceStats(onProgress) {
     try {
-      if (onProgress) onProgress("Fetching all daily attendance records from Appwrite...");
+      if (onProgress)
+        onProgress("Fetching all daily attendance records from Appwrite...");
 
       const allAttendanceRes = await this.fetchAllDocuments();
       const allDocs = allAttendanceRes.documents || [];
 
-      if (onProgress) onProgress(`Fetched ${allDocs.length} total attendance records. Grouping by user, batch, and month...`);
+      if (onProgress)
+        onProgress(
+          `Fetched ${allDocs.length} total attendance records. Grouping by user, batch, and month...`,
+        );
 
       const groupMap = new Map();
 
@@ -1713,30 +2036,55 @@ class NewAttendanceService {
         groupMap.get(docId).rows.push(doc);
       });
 
-      if (onProgress) onProgress(`Grouped into ${groupMap.size} unique monthly user-batch summaries. Upserting monthlyAttendanceStats...`);
+      if (onProgress)
+        onProgress(
+          `Grouped into ${groupMap.size} unique monthly user-batch summaries. Upserting monthlyAttendanceStats...`,
+        );
 
       let processed = 0;
       const total = groupMap.size;
 
       for (const group of groupMap.values()) {
-        let presentDays = 0, absentDays = 0, casualLeaves = 0;
-        let sickLeaves = 0, specialLeaves = 0, onDutyLeaves = 0, halfDays = 0, lateDays = 0;
+        let presentDays = 0,
+          absentDays = 0,
+          casualLeaves = 0;
+        let sickLeaves = 0,
+          specialLeaves = 0,
+          onDutyLeaves = 0,
+          halfDays = 0,
+          lateDays = 0;
 
         group.rows.forEach((r) => {
-          const s = String(r.status || r.attendanceStatus || '').toLowerCase();
-          if (s === 'present' || s === 'p') presentDays++;
-          else if (s === 'absent' || s === 'a') absentDays++;
-          else if (s === 'casual' || s === 'cl') casualLeaves++;
-          else if (s === 'sick' || s === 'sl') sickLeaves++;
-          else if (s === 'special' || s === 'spl') specialLeaves++;
-          else if (s === 'on_duty' || s === 'od') onDutyLeaves++;
-          else if (s === 'half_day' || s === 'hd') halfDays++;
-          else if (s === 'late' || s === 'l') lateDays++;
+          const s = String(r.status || r.attendanceStatus || "").toLowerCase();
+          if (s === "present" || s === "p") presentDays++;
+          else if (s === "absent" || s === "a") absentDays++;
+          else if (s === "casual" || s === "cl") casualLeaves++;
+          else if (s === "sick" || s === "sl") sickLeaves++;
+          else if (s === "special" || s === "spl") specialLeaves++;
+          else if (s === "on_duty" || s === "od") onDutyLeaves++;
+          else if (s === "half_day" || s === "hd") halfDays++;
+          else if (s === "late" || s === "l") lateDays++;
         });
 
-        const totalPresent = presentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
-        const workingDays = presentDays + absentDays + casualLeaves + sickLeaves + specialLeaves + onDutyLeaves + halfDays + lateDays;
-        const attendancePercentage = workingDays > 0 ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1)) : 0;
+        const totalPresent =
+          presentDays +
+          casualLeaves +
+          sickLeaves +
+          specialLeaves +
+          onDutyLeaves;
+        const workingDays =
+          presentDays +
+          absentDays +
+          casualLeaves +
+          sickLeaves +
+          specialLeaves +
+          onDutyLeaves +
+          halfDays +
+          lateDays;
+        const attendancePercentage =
+          workingDays > 0
+            ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+            : 0;
 
         const payload = {
           userId: group.userId,
@@ -1759,7 +2107,9 @@ class NewAttendanceService {
         try {
           await this.database.updateRow({
             databaseId: conf.databaseId,
-            tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+            tableId:
+              conf.monthlyAttendanceStatsCollectionId ||
+              "monthlyAttendanceStats",
             rowId: group.docId,
             data: payload,
           });
@@ -1767,25 +2117,38 @@ class NewAttendanceService {
           try {
             await this.database.createRow({
               databaseId: conf.databaseId,
-              tableId: conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+              tableId:
+                conf.monthlyAttendanceStatsCollectionId ||
+                "monthlyAttendanceStats",
               rowId: group.docId,
               data: payload,
             });
           } catch (err) {
-            console.error(`Error saving monthly stats for ${group.docId}:`, err);
+            console.error(
+              `Error saving monthly stats for ${group.docId}:`,
+              err,
+            );
           }
         }
 
         processed++;
         if (onProgress && processed % 5 === 0) {
-          onProgress(`Upserted ${processed} / ${total} monthly stats summaries...`);
+          onProgress(
+            `Upserted ${processed} / ${total} monthly stats summaries...`,
+          );
         }
       }
 
-      if (onProgress) onProgress(`Migration completed! Successfully processed ${total} monthly stats.`);
+      if (onProgress)
+        onProgress(
+          `Migration completed! Successfully processed ${total} monthly stats.`,
+        );
       return { success: true, count: total };
     } catch (error) {
-      console.error("[newAttendanceService] Error in backfillAllMonthlyAttendanceStats:", error);
+      console.error(
+        "[newAttendanceService] Error in backfillAllMonthlyAttendanceStats:",
+        error,
+      );
       throw error;
     }
   }

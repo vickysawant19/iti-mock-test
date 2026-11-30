@@ -19,11 +19,12 @@ export const StudentLeaveQuotaBadges = React.memo(({
     isSlSpellsExceeded: false,
   },
   layout = "inline", // "inline" | "grid"
+  gridClassName = "grid-cols-2 sm:grid-cols-4",
   className = "",
 }) => {
   if (layout === "grid") {
     return (
-      <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 ${className}`}>
+      <div className={`grid ${gridClassName} gap-2.5 ${className}`}>
         {/* Casual Leave Quota */}
         <div className="rounded-lg bg-white dark:bg-slate-900 p-2.5 border border-amber-200 dark:border-amber-900">
           <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Casual Leave (CL)</p>
@@ -47,6 +48,15 @@ export const StudentLeaveQuotaBadges = React.memo(({
           <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Special Leave (SPL)</p>
           <p className="text-sm sm:text-base font-extrabold text-purple-700 dark:text-purple-300 mt-0.5">
             {quota.splUsed || 0} <span className="text-[10px] font-normal text-slate-500">taken</span>
+          </p>
+          <p className="text-[9px] text-slate-400 mt-0.5">Not deducted from quota</p>
+        </div>
+
+        {/* On Duty (OD) */}
+        <div className="rounded-lg bg-white dark:bg-slate-900 p-2.5 border border-teal-200 dark:border-teal-900">
+          <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">On Duty (OD)</p>
+          <p className="text-sm sm:text-base font-extrabold text-teal-700 dark:text-teal-300 mt-0.5">
+            {quota.odUsed || 0} <span className="text-[10px] font-normal text-slate-500">taken</span>
           </p>
           <p className="text-[9px] text-slate-400 mt-0.5">Not deducted from quota</p>
         </div>

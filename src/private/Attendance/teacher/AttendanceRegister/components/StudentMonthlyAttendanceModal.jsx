@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   eachDayOfInterval,
   endOfMonth,
   format,
   getDay,
-  isAfter,
-  isBefore,
   startOfMonth,
   parseISO,
 } from "date-fns";
@@ -20,15 +18,13 @@ import {
   Check,
   CheckCheck,
   XCircle,
-  MessageSquare,
-  Sparkles,
-  CheckCircle2,
   UserX,
   AlertCircle,
+  AlertTriangle,
   Trash2,
-  RotateCcw,
   Clock,
   ExternalLink,
+  FileText,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -57,10 +53,12 @@ export const StudentMonthlyAttendanceModal = ({
   isOpen,
   onClose,
   student,
+  initialDate = null,
   selectedMonth,
   attendanceMap,
   holidays,
   onAttendanceStatusChange,
+  onDeleteAttendanceDoc = null,
   updatingAttendance,
   studentStats,
   onFetchStats,
@@ -77,64 +75,114 @@ export const StudentMonthlyAttendanceModal = ({
   const [rejectingRecord, setRejectingRecord] = useState(null); // specific pending record to reject
   const [isBulkRejecting, setIsBulkRejecting] = useState(false);
   const [rejectionReasonText, setRejectionReasonText] = useState("");
+  const [annualRecords, setAnnualRecords] = useState([]);
+  const [loadingQuota, setLoadingQuota] = useState(false);
+  const [deletingDocId, setDeletingDocId] = useState(null);
 
   const monthStart = useMemo(() => startOfMonth(selectedMonth), [selectedMonth]);
   const monthEnd = useMemo(() => endOfMonth(selectedMonth), [selectedMonth]);
+  const curMonthKey = useMemo(() => format(selectedMonth, "yyyy-MM"), [selectedMonth]);
+  const targetYear = selectedMonth ? selectedMonth.getFullYear() : new Date().getFullYear();
+
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const batchStartStr = useMemo(
+    () => (batchStartDate ? format(new Date(batchStartDate), "yyyy-MM-dd") : null),
+    [batchStartDate],
+  );
+  const batchEndStr = useMemo(
+    () => (batchEndDate ? format(new Date(batchEndDate), "yyyy-MM-dd") : null),
+    [batchEndDate],
+  );
 
   const monthDays = useMemo(
     () => eachDayOfInterval({ start: monthStart, end: monthEnd }),
     [monthStart, monthEnd]
   );
 
+  const studentMonthDocuments = useMemo(() => {
+    if (!Array.isArray(existingAttendance) || !student?.userId) return [];
+    return existingAttendance
+      .filter(
+        (att) =>
+          att &&
+          att.userId === student.userId &&
+          att.date &&
+          String(att.date).startsWith(curMonthKey),
+      )
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }, [existingAttendance, student?.userId, curMonthKey]);
+
+  const studentDocsByDate = useMemo(() => {
+    const map = new Map();
+    studentMonthDocuments.forEach((att) => {
+      const list = map.get(att.date) || [];
+      list.push(att);
+      map.set(att.date, list);
+    });
+    return map;
+  }, [studentMonthDocuments]);
+
   const studentRawAttendanceMap = useMemo(() => {
     const map = new Map();
-    if (Array.isArray(existingAttendance) && student?.userId) {
-      existingAttendance.forEach((att) => {
-        if (att.userId === student.userId && att.date) {
-          map.set(att.date, att);
-        }
-      });
-    }
-    return map;
-  }, [existingAttendance, student?.userId]);
-
-  const pendingRecords = useMemo(() => {
-    const list = [];
-    studentRawAttendanceMap.forEach((att) => {
-      if (att.verificationStatus === "PENDING") {
-        list.push(att);
+    studentMonthDocuments.forEach((att) => {
+      if (!map.has(att.date)) {
+        map.set(att.date, att);
       }
     });
-    return list.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-  }, [studentRawAttendanceMap]);
+    return map;
+  }, [studentMonthDocuments]);
+
+  const pendingRecords = useMemo(() => {
+    return studentMonthDocuments
+      .filter((att) => att.verificationStatus === "PENDING")
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  }, [studentMonthDocuments]);
 
   const leadingBlankDays = getDay(monthStart);
 
-  // Track previous modal state to initialize selected date only on fresh modal open, student change, or month change
-  const prevModalStateRef = useRef({ isOpen: false, studentId: null, monthKey: null });
+  // Track previous modal state to initialize selected date cleanly on open, student switch, or clicked date
+  const prevModalStateRef = useRef({
+    isOpen: false,
+    studentId: null,
+    monthKey: null,
+    initialDate: null,
+  });
 
   useEffect(() => {
     if (!isOpen || !student?.userId) {
       prevModalStateRef.current.isOpen = false;
+      prevModalStateRef.current.initialDate = null;
       return;
     }
 
-    const curMonthKey = format(selectedMonth, "yyyy-MM");
     const isFreshOpen = !prevModalStateRef.current.isOpen && isOpen;
     const isStudentChanged = prevModalStateRef.current.studentId !== student.userId;
     const isMonthChanged = prevModalStateRef.current.monthKey !== curMonthKey;
+    const isInitialDateChanged =
+      Boolean(initialDate) && prevModalStateRef.current.initialDate !== initialDate;
 
     prevModalStateRef.current = {
       isOpen: true,
       studentId: student.userId,
       monthKey: curMonthKey,
+      initialDate: initialDate || null,
     };
 
-    const monthStartStr = format(startOfMonth(selectedMonth), "yyyy-MM-dd");
-    const monthEndStr = format(endOfMonth(selectedMonth), "yyyy-MM-dd");
-    const todayStr = format(new Date(), "yyyy-MM-dd");
+    const monthStartStr = format(monthStart, "yyyy-MM-dd");
+    const monthEndStr = format(monthEnd, "yyyy-MM-dd");
 
-    // Fresh open or student switched: prefer first pending request date or today / month start
+    // Preselect exact clicked date when teacher opens modal from a specific date cell
+    if (
+      (isFreshOpen || isStudentChanged || isInitialDateChanged) &&
+      initialDate &&
+      initialDate >= monthStartStr &&
+      initialDate <= monthEndStr
+    ) {
+      setSelectedDateKey(initialDate);
+      return;
+    }
+
+    // Fresh open or student switched without specific date: prefer first pending request -> today -> month start
     if (isFreshOpen || isStudentChanged) {
       if (pendingRecords.length > 0) {
         setSelectedDateKey(pendingRecords[0].date);
@@ -162,7 +210,7 @@ export const StudentMonthlyAttendanceModal = ({
       return;
     }
 
-    // On attendance update or data refresh: keep the selected date if already in the month!
+    // On attendance update or data refresh: keep the selected date if already in the month
     setSelectedDateKey((prevDate) => {
       if (prevDate && prevDate >= monthStartStr && prevDate <= monthEndStr) {
         return prevDate;
@@ -172,73 +220,283 @@ export const StudentMonthlyAttendanceModal = ({
       }
       return monthStartStr;
     });
-  }, [isOpen, student?.userId, selectedMonth]);
+  }, [isOpen, student?.userId, curMonthKey, monthStart, monthEnd, todayStr, initialDate]);
 
-  // Calculate annual leave quota for student
-  const leaveQuota = useMemo(() => {
-    if (!student || !existingAttendance) {
-      return {
-        clTotal: 12,
-        clUsed: 0,
-        clRemaining: 12,
-        slTotalDays: 15,
-        slDaysUsed: 0,
-        slDaysRemaining: 15,
-        slMaxSpells: 2,
-        slSpellsUsed: 0,
-        slSpellsRemaining: 2,
-        splUsed: 0,
-        odUsed: 0,
-        isClExceeded: false,
-        isSlDaysExceeded: false,
-        isSlSpellsExceeded: false,
-      };
+  // Fetch full-year attendance records for accurate Annual Leave Quotas
+  useEffect(() => {
+    if (!isOpen || !student?.userId || !selectedBatch) {
+      setAnnualRecords([]);
+      return;
     }
-    const targetYear = selectedMonth ? selectedMonth.getFullYear() : new Date().getFullYear();
-    const userRecords = (existingAttendance || []).filter((r) => r.userId === student.userId);
-    return attendanceTrackingService.calculateLeaveQuotas(userRecords, targetYear);
-  }, [student, existingAttendance, selectedMonth]);
+
+    let cancelled = false;
+    setLoadingQuota(true);
+
+    newAttendanceService
+      .getStudentAttendanceByDateRange(
+        student.userId,
+        selectedBatch,
+        `${targetYear}-01-01`,
+        `${targetYear}-12-31`,
+      )
+      .then((res) => {
+        if (!cancelled) {
+          setAnnualRecords(res?.documents || []);
+        }
+      })
+      .catch((err) => {
+        console.error("Error fetching annual leave records:", err);
+        if (!cancelled) {
+          setAnnualRecords([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingQuota(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, student?.userId, selectedBatch, targetYear]);
+
+  // Calculate annual leave quota for student across the entire targetYear,
+  // merging live current-month edits from existingAttendance immediately.
+  const leaveQuota = useMemo(() => {
+    if (!student?.userId) {
+      return attendanceTrackingService.calculateLeaveQuotas([], targetYear);
+    }
+
+    const isNonHoliday = (r) =>
+      student.isTeacher || !(holidays instanceof Map && holidays.has(r.date));
+
+    const liveMonthRecords = (existingAttendance || []).filter(
+      (r) =>
+        r &&
+        r.userId === student.userId &&
+        r.date &&
+        String(r.date).startsWith(curMonthKey) &&
+        isNonHoliday(r),
+    );
+
+    const otherMonthsRecords = (annualRecords || []).filter(
+      (r) =>
+        r &&
+        r.date &&
+        !String(r.date).startsWith(curMonthKey) &&
+        isNonHoliday(r),
+    );
+
+    return attendanceTrackingService.calculateLeaveQuotas(
+      [...otherMonthsRecords, ...liveMonthRecords],
+      targetYear,
+    );
+  }, [student?.userId, student?.isTeacher, annualRecords, existingAttendance, curMonthKey, targetYear, holidays]);
 
   const studentEnrollDateStr = !student?.isTeacher && student?.enrollmentDate
     ? String(student.enrollmentDate).substring(0, 10)
     : null;
 
   const monthStats = useMemo(() => {
-    const today = new Date();
-
     let workingDays = 0;
-    let presentDays = 0;
+    let rawPresentDays = 0;
     let absentDays = 0;
     let holidaysCount = 0;
-    let leaveDays = 0;
+    let casualLeaves = 0;
+    let sickLeaves = 0;
+    let specialLeaves = 0;
+    let onDutyLeaves = 0;
+    let halfDays = 0;
+    let lateDays = 0;
 
     monthDays.forEach((day) => {
       const key = format(day, "yyyy-MM-dd");
-      const isFuture = isAfter(day, today);
+      const isFuture = key > todayStr;
+      const isBeforeBatch = batchStartStr ? key < batchStartStr : false;
+      const isAfterBatch = batchEndStr ? key > batchEndStr : false;
 
-      if (studentEnrollDateStr && key < studentEnrollDateStr) {
-        return;
-      }
+      if (isBeforeBatch || isAfterBatch) return;
+      if (studentEnrollDateStr && key < studentEnrollDateStr) return;
 
-      if (holidays.has(key)) {
+      if (holidays instanceof Map && holidays.has(key)) {
         holidaysCount += 1;
         return;
       }
 
       if (isFuture) return;
 
+      const rawRec = studentRawAttendanceMap.get(key);
+      if (rawRec?.verificationStatus === "PENDING") return;
+
       workingDays += 1;
       const status = String(attendanceMap.get(key) || "").toLowerCase();
-      if (status === "present" || status === "p") presentDays += 1;
-      else if (status === "absent" || status === "a") absentDays += 1;
-      else if (["casual", "sick", "special", "on_duty", "leave", "cl", "sl", "spl", "od", "half_day", "hd", "late", "l"].includes(status)) {
-        leaveDays += 1;
-        presentDays += 1;
+      if (status === "present" || status === "p") {
+        rawPresentDays += 1;
+      } else if (status === "absent" || status === "a") {
+        absentDays += 1;
+      } else if (["casual", "cl", "leave"].includes(status)) {
+        casualLeaves += 1;
+      } else if (["sick", "sl"].includes(status)) {
+        sickLeaves += 1;
+      } else if (["special", "spl"].includes(status)) {
+        specialLeaves += 1;
+      } else if (["on_duty", "od"].includes(status)) {
+        onDutyLeaves += 1;
+      } else if (["half_day", "hd"].includes(status)) {
+        halfDays += 1;
+      } else if (["late", "l"].includes(status)) {
+        lateDays += 1;
       }
     });
 
-    return { workingDays, presentDays, absentDays, holidaysCount, leaveDays };
-  }, [monthDays, holidays, attendanceMap, student?.isTeacher, studentEnrollDateStr]);
+    const leaveDays = casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+    const totalPresentDays = rawPresentDays + leaveDays + halfDays + lateDays;
+    const percentage =
+      workingDays > 0
+        ? parseFloat(((totalPresentDays / workingDays) * 100).toFixed(1))
+        : 0;
+
+    return {
+      workingDays,
+      rawPresentDays,
+      totalPresentDays,
+      absentDays,
+      holidaysCount,
+      casualLeaves,
+      sickLeaves,
+      specialLeaves,
+      onDutyLeaves,
+      halfDays,
+      lateDays,
+      leaveDays,
+      percentage,
+    };
+  }, [
+    monthDays,
+    holidays,
+    attendanceMap,
+    studentRawAttendanceMap,
+    studentEnrollDateStr,
+    batchStartStr,
+    batchEndStr,
+    todayStr,
+  ]);
+
+  // Normalize previous-month cumulative stats with exact same rules as useAttendanceMatrix
+  const prevStats = useMemo(() => {
+    if (!studentStats) return null;
+    const workingDays = studentStats.workingDays || 0;
+    const casualLeaves =
+      studentStats.casualLeaves ??
+      studentStats.leaveBreakdown?.CASUAL ??
+      studentStats.casualDays ??
+      0;
+    const sickLeaves =
+      studentStats.sickLeaves ??
+      studentStats.leaveBreakdown?.SICK ??
+      studentStats.sickDays ??
+      0;
+    const specialLeaves =
+      studentStats.specialLeaves ??
+      studentStats.leaveBreakdown?.SPECIAL ??
+      studentStats.specialDays ??
+      0;
+    const onDutyLeaves =
+      studentStats.onDutyLeaves ??
+      studentStats.leaveBreakdown?.ON_DUTY ??
+      studentStats.onDutyDays ??
+      0;
+    const leaveTotal = casualLeaves + sickLeaves + specialLeaves + onDutyLeaves;
+    const totalPresent =
+      studentStats.totalPresent !== undefined
+        ? studentStats.totalPresent
+        : studentStats.presentDays || 0;
+    const rawPresentDays =
+      studentStats.rawPresentDays !== undefined
+        ? studentStats.rawPresentDays
+        : studentStats.presentDays !== undefined && studentStats.totalPresent !== undefined
+        ? studentStats.presentDays
+        : Math.max(0, totalPresent - leaveTotal);
+    const absentDays = studentStats.absentDays || 0;
+    const percentage =
+      studentStats.percentage !== undefined
+        ? studentStats.percentage
+        : workingDays > 0
+        ? parseFloat(((totalPresent / workingDays) * 100).toFixed(1))
+        : 0;
+
+    return {
+      workingDays,
+      rawPresentDays,
+      totalPresent,
+      absentDays,
+      casualLeaves,
+      sickLeaves,
+      specialLeaves,
+      onDutyLeaves,
+      percentage,
+    };
+  }, [studentStats]);
+
+  // Helper to classify any attendance document (holiday / pre-enrollment / out-of-batch / duplicate)
+  const getDocFlags = useCallback(
+    (doc) => {
+      if (!doc?.date) {
+        return {
+          isHolidayDoc: false,
+          isBeforeEnrollDoc: false,
+          isBeforeBatchDoc: false,
+          isAfterBatchDoc: false,
+          isFutureDoc: false,
+          isDuplicateDoc: false,
+          isExtraDoc: false,
+          reasons: [],
+        };
+      }
+      const isHolidayDoc = holidays instanceof Map && holidays.has(doc.date);
+      const isBeforeEnrollDoc = studentEnrollDateStr ? doc.date < studentEnrollDateStr : false;
+      const isBeforeBatchDoc = batchStartStr ? doc.date < batchStartStr : false;
+      const isAfterBatchDoc = batchEndStr ? doc.date > batchEndStr : false;
+      const isFutureDoc = doc.date > todayStr;
+      const isDuplicateDoc = (studentDocsByDate.get(doc.date)?.length || 0) > 1;
+
+      const reasons = [];
+      if (isHolidayDoc) {
+        reasons.push(`Holiday: ${holidays.get(doc.date)?.holidayText || "Holiday"}`);
+      }
+      if (isBeforeEnrollDoc) reasons.push(`Before enrollment (${studentEnrollDateStr})`);
+      if (isBeforeBatchDoc) reasons.push("Before batch start");
+      if (isAfterBatchDoc) reasons.push("After batch end");
+      if (isFutureDoc) reasons.push("Future date");
+      if (isDuplicateDoc) reasons.push("Duplicate entry");
+
+      const isExtraDoc =
+        (isHolidayDoc && !student?.isTeacher) ||
+        isBeforeEnrollDoc ||
+        isBeforeBatchDoc ||
+        isAfterBatchDoc ||
+        isFutureDoc ||
+        isDuplicateDoc;
+
+      return {
+        isHolidayDoc,
+        isBeforeEnrollDoc,
+        isBeforeBatchDoc,
+        isAfterBatchDoc,
+        isFutureDoc,
+        isDuplicateDoc,
+        isExtraDoc,
+        reasons,
+      };
+    },
+    [holidays, student?.isTeacher, studentEnrollDateStr, batchStartStr, batchEndStr, todayStr, studentDocsByDate],
+  );
+
+  const extraDocumentsCount = useMemo(
+    () => studentMonthDocuments.filter((d) => getDocFlags(d).isExtraDoc).length,
+    [studentMonthDocuments, getDocFlags],
+  );
 
   if (!isOpen || !student) return null;
 
@@ -253,17 +511,27 @@ export const StudentMonthlyAttendanceModal = ({
     };
   };
 
-  const selectedDateObj = parseISO(selectedDateKey);
   const selectedStatus = attendanceMap.get(selectedDateKey);
-  const isSelectedHoliday = holidays.has(selectedDateKey);
-  const isSelectedFuture = isAfter(selectedDateObj, new Date());
-  const isSelectedBeforeBatch = batchStartDate && isBefore(selectedDateObj, new Date(batchStartDate));
-  const isSelectedAfterBatch = batchEndDate && isAfter(selectedDateObj, new Date(batchEndDate));
+  const selectedDateDocs = studentDocsByDate.get(selectedDateKey) || [];
+  const isSelectedHoliday = holidays instanceof Map && holidays.has(selectedDateKey);
+  const isSelectedFuture = selectedDateKey > todayStr;
+  const isSelectedBeforeBatch = batchStartStr ? selectedDateKey < batchStartStr : false;
+  const isSelectedAfterBatch = batchEndStr ? selectedDateKey > batchEndStr : false;
   const isSelectedBeforeEnrollment = studentEnrollDateStr ? selectedDateKey < studentEnrollDateStr : false;
-  const canEditSelected = (!isSelectedHoliday || student.isTeacher) && !isSelectedFuture && !isSelectedBeforeBatch && !isSelectedAfterBatch && !isSelectedBeforeEnrollment;
-  const isSelectedUpdating = updatingAttendance.get(`${student.userId}-${selectedDateKey}`);
-  const selectedBadgeInfo = getStatusBadge(selectedStatus);
-
+  const canEditSelected =
+    (!isSelectedHoliday || student.isTeacher) &&
+    !isSelectedFuture &&
+    !isSelectedBeforeBatch &&
+    !isSelectedAfterBatch &&
+    !isSelectedBeforeEnrollment;
+  const isSelectedUpdating = Boolean(
+    updatingAttendance.get(`${student.userId}-${selectedDateKey}`) ||
+      (deletingDocId && selectedDateDocs.some((d) => d.$id === deletingDocId)),
+  );
+  const selectedBadgeInfo = getStatusBadge(
+    selectedStatus || selectedDateDocs[0]?.attendanceStatus || selectedDateDocs[0]?.status,
+  );
+  const hasSelectedRecord = Boolean(selectedStatus || selectedDateDocs.length > 0);
 
   const selectedRawRecord = studentRawAttendanceMap.get(selectedDateKey);
   const isSelectedPending = selectedRawRecord?.verificationStatus === "PENDING";
@@ -406,8 +674,25 @@ export const StudentMonthlyAttendanceModal = ({
   };
 
   const handleApplyStatus = (newStatus) => {
-    if (!canEditSelected || isSelectedUpdating) return;
+    if (isSelectedUpdating) return;
+    const isClear = newStatus === "clear" || newStatus === "undo" || !newStatus;
+    if (!canEditSelected && !isClear) return;
+    if (isClear && !hasSelectedRecord) return;
     onAttendanceStatusChange(student.userId, selectedDateKey, newStatus);
+  };
+
+  const handleRemoveDocument = async (doc) => {
+    if (!doc || isSelectedUpdating) return;
+    if (typeof onDeleteAttendanceDoc === "function" && doc.$id) {
+      setDeletingDocId(doc.$id);
+      try {
+        await onDeleteAttendanceDoc(doc);
+      } finally {
+        setDeletingDocId(null);
+      }
+      return;
+    }
+    onAttendanceStatusChange(student.userId, doc.date, "clear");
   };
 
   return (
@@ -423,10 +708,13 @@ export const StudentMonthlyAttendanceModal = ({
               </AvatarFallback>
             </Avatar>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-white tracking-tight">
                   {student.userName || "Student"}
                 </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-500/30 text-indigo-100 border border-indigo-400/40">
+                  Student Ledger
+                </span>
                 {student.isTeacher && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/30 text-purple-200 border border-purple-400/30">
                     Instructor
@@ -434,7 +722,7 @@ export const StudentMonthlyAttendanceModal = ({
                 )}
               </div>
               <p className="text-xs text-indigo-200/80 font-mono mt-0.5">
-                Roll No: {student.studentId || "N/A"} • Monthly Attendance Register
+                Roll No: {student.studentId || "N/A"} • Monthly Calendar &amp; Logs
               </p>
             </div>
           </div>
@@ -605,6 +893,11 @@ export const StudentMonthlyAttendanceModal = ({
                   <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold border ${selectedBadgeInfo.cls}`}>
                     {selectedBadgeInfo.label} ({selectedBadgeInfo.badge})
                   </span>
+                  {isSelectedHoliday && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700">
+                      Holiday: {holidays.get(selectedDateKey)?.holidayText || "Holiday"}
+                    </span>
+                  )}
                 </div>
                 {isSelectedUpdating && (
                   <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
@@ -922,8 +1215,8 @@ export const StudentMonthlyAttendanceModal = ({
                   <button
                     type="button"
                     onClick={() => handleApplyStatus("clear")}
-                    disabled={isSelectedUpdating}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border bg-slate-100 text-rose-700 hover:bg-rose-100 border-rose-200 dark:bg-slate-900 dark:text-rose-300 dark:border-rose-900 flex items-center gap-1 ml-auto"
+                    disabled={isSelectedUpdating || !hasSelectedRecord}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border bg-slate-100 text-rose-700 hover:bg-rose-100 border-rose-200 dark:bg-slate-900 dark:text-rose-300 dark:border-rose-900 flex items-center gap-1 ml-auto disabled:opacity-40 disabled:cursor-not-allowed"
                     title="Undo / Clear attendance for this date"
                   >
                     <Trash2 className="h-3.5 w-3.5 text-rose-600" />
@@ -931,26 +1224,42 @@ export const StudentMonthlyAttendanceModal = ({
                   </button>
                 </div>
               ) : (
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 italic">
-                  {isSelectedHoliday
-                    ? `Exempted: ${holidays.get(selectedDateKey)?.holidayText || "Holiday"}`
-                    : isSelectedFuture
-                    ? "Future date — Attendance marking disabled."
-                    : isSelectedBeforeEnrollment
-                    ? `Date is before student's enrollment date (${studentEnrollDateStr}).`
-                    : "Date outside batch operational period."}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400 italic">
+                    {isSelectedHoliday
+                      ? `Exempted: ${holidays.get(selectedDateKey)?.holidayText || "Holiday"}`
+                      : isSelectedFuture
+                      ? "Future date — Attendance marking disabled."
+                      : isSelectedBeforeEnrollment
+                      ? `Date is before student's enrollment date (${studentEnrollDateStr}).`
+                      : "Date outside batch operational period."}
+                  </p>
+                  {hasSelectedRecord && (
+                    <button
+                      type="button"
+                      onClick={() => handleApplyStatus("clear")}
+                      disabled={isSelectedUpdating}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all border bg-rose-600 hover:bg-rose-700 text-white border-rose-600 flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                      title="Remove extra attendance record on this date"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Remove Extra Attendance</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
             {/* Calendar Grid Section */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-1.5">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
                   <CalendarDays className="h-4 w-4 text-indigo-500" />
                   {format(selectedMonth, "MMMM yyyy")} Calendar Grid
                 </h4>
-                <span className="text-[11px] text-slate-400">Click any date to select & change status</span>
+                <span className="text-[11px] text-slate-400">
+                  Click any date to inspect, edit, or clear extra entries
+                </span>
               </div>
 
               {/* Weekdays Header */}
@@ -972,34 +1281,49 @@ export const StudentMonthlyAttendanceModal = ({
                 {monthDays.map((day) => {
                   const dateKey = format(day, "yyyy-MM-dd");
                   const status = attendanceMap.get(dateKey);
-                  const isHoliday = holidays.has(dateKey);
-                  const isFuture = isAfter(day, new Date());
+                  const dateDocs = studentDocsByDate.get(dateKey) || [];
+                  const rawRec = studentRawAttendanceMap.get(dateKey) || dateDocs[0];
+                  const isHoliday = holidays instanceof Map && holidays.has(dateKey);
+                  const isFuture = dateKey > todayStr;
 
-                  const isBeforeBatch = batchStartDate && isBefore(day, new Date(batchStartDate));
-                  const isAfterBatch = batchEndDate && isAfter(day, new Date(batchEndDate));
+                  const isBeforeBatch = batchStartStr ? dateKey < batchStartStr : false;
+                  const isAfterBatch = batchEndStr ? dateKey > batchEndStr : false;
                   const isBeforeEnrollment = studentEnrollDateStr ? dateKey < studentEnrollDateStr : false;
-                  const canEdit = (!isHoliday || student.isTeacher) && !isFuture && !isBeforeBatch && !isAfterBatch && !isBeforeEnrollment;
 
-                  const isUpdating = updatingAttendance.get(`${student.userId}-${dateKey}`);
-                  const badgeInfo = getStatusBadge(status);
+                  const isUpdating = Boolean(
+                    updatingAttendance.get(`${student.userId}-${dateKey}`) ||
+                      (deletingDocId && dateDocs.some((d) => d.$id === deletingDocId)),
+                  );
+                  const effectiveStatus = status || rawRec?.attendanceStatus || rawRec?.status;
+                  const badgeInfo = getStatusBadge(effectiveStatus);
                   const isSelected = selectedDateKey === dateKey;
+                  const hasRecordOnDate = Boolean(effectiveStatus || dateDocs.length > 0);
+                  const isExtraRecord =
+                    hasRecordOnDate &&
+                    ((isHoliday && !student.isTeacher) ||
+                      isBeforeEnrollment ||
+                      isBeforeBatch ||
+                      isAfterBatch ||
+                      isFuture ||
+                      dateDocs.length > 1);
 
-                  const rawRec = studentRawAttendanceMap.get(dateKey);
                   const markedAtTime = rawRec ? formatAttendanceTime(rawRec, "hh:mm a") : null;
-
                   const isCellPending = rawRec?.verificationStatus === "PENDING";
 
                   return (
                     <button
                       key={dateKey}
-                      disabled={!canEdit || isUpdating}
+                      type="button"
+                      disabled={isUpdating}
                       onClick={() => {
                         setSelectedDateKey(dateKey);
                       }}
-                      className={`h-[60px] rounded-md border text-left p-1.5 transition disabled:cursor-not-allowed disabled:opacity-60 flex flex-col justify-between relative ${
+                      className={`h-[60px] rounded-md border text-left p-1.5 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 flex flex-col justify-between relative ${
                         isSelected ? "ring-2 ring-indigo-500 border-indigo-500 shadow-md scale-[1.02] z-10" : ""
                       } ${
-                        isBeforeEnrollment
+                        isExtraRecord
+                          ? "bg-rose-50 border-rose-400 text-rose-900 dark:bg-rose-950/60 dark:border-rose-600 dark:text-rose-200 ring-1 ring-rose-400/70"
+                          : isBeforeEnrollment
                           ? "bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-800/50 dark:border-slate-700"
                           : isHoliday && !student.isTeacher
                           ? "bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300"
@@ -1010,25 +1334,46 @@ export const StudentMonthlyAttendanceModal = ({
                           : badgeInfo.cls
                       }`}
                       title={
-                        isBeforeEnrollment
-                          ? `Date is before student's enrollment date (${studentEnrollDateStr})`
+                        isExtraRecord
+                          ? `Extra attendance entry (${badgeInfo.label}) on ${
+                              isHoliday
+                                ? `Holiday: ${holidays.get(dateKey)?.holidayText || "Holiday"}`
+                                : isBeforeEnrollment
+                                ? "Pre-enrollment"
+                                : isBeforeBatch
+                                ? "Pre-batch"
+                                : isAfterBatch
+                                ? "Post-batch"
+                                : isFuture
+                                ? "Future date"
+                                : "Duplicate entry"
+                            } — Click to select & remove`
+                          : isBeforeEnrollment
+                          ? `Date is before student's enrollment date (${studentEnrollDateStr}) — Click to inspect`
                           : isHoliday && !student.isTeacher
-                          ? holidays.get(dateKey)?.holidayText || "Holiday"
+                          ? `${holidays.get(dateKey)?.holidayText || "Holiday"} — Click to inspect`
                           : isBeforeBatch
-                          ? "Date is before batch start"
+                          ? "Date is before batch start — Click to inspect"
                           : isAfterBatch
-                          ? "Date is after batch end"
+                          ? "Date is after batch end — Click to inspect"
                           : isCellPending
                           ? `⏳ Pending Approval: ${badgeInfo.label}${markedAtTime ? ` • Marked at ${markedAtTime}` : ''} - Click to review request`
                           : `${badgeInfo.label}${markedAtTime ? ` • Marked at ${markedAtTime}` : ''} - Click to select date`
                       }
                     >
                       <div className="flex justify-between items-start">
-                        <p className={`text-xs font-bold ${isAfterBatch || isBeforeEnrollment ? "line-through opacity-50" : ""}`}>
+                        <p className={`text-xs font-bold ${(isAfterBatch || isBeforeEnrollment) && !hasRecordOnDate ? "line-through opacity-50" : ""}`}>
                           {format(day, "d")}
                         </p>
                         {isUpdating ? (
                           <LoaderCircle className="h-3 w-3 animate-spin text-indigo-500" />
+                        ) : isExtraRecord ? (
+                          <span
+                            className="px-1 rounded text-[9px] font-black bg-rose-600 text-white"
+                            title="Extra / Holiday attendance document exists"
+                          >
+                            {dateDocs.length > 1 ? `×${dateDocs.length}` : "!"}
+                          </span>
                         ) : isCellPending ? (
                           <span className="flex h-2 w-2 relative" title="Pending Instructor Verification">
                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
@@ -1038,16 +1383,20 @@ export const StudentMonthlyAttendanceModal = ({
                       </div>
 
                       <p className="text-[10px] uppercase tracking-wide font-black truncate">
-                        {isBeforeEnrollment
+                        {isHoliday && !student.isTeacher && hasRecordOnDate
+                          ? `H·${badgeInfo.badge}`
+                          : isBeforeEnrollment && hasRecordOnDate
+                          ? `X·${badgeInfo.badge}`
+                          : isBeforeEnrollment
                           ? "X"
                           : isHoliday && !student.isTeacher
                           ? "Holiday"
                           : isBeforeBatch
-                          ? "Pre-Batch"
+                          ? (hasRecordOnDate ? `${badgeInfo.badge}!` : "Pre-Batch")
                           : isAfterBatch
-                          ? "Post-Batch"
+                          ? (hasRecordOnDate ? `${badgeInfo.badge}!` : "Post-Batch")
                           : isFuture
-                          ? "Future"
+                          ? (hasRecordOnDate ? `${badgeInfo.badge}!` : "Future")
                           : isCellPending
                           ? `⏳ ${badgeInfo.badge}`
                           : badgeInfo.badge}
@@ -1056,6 +1405,127 @@ export const StudentMonthlyAttendanceModal = ({
                   );
                 })}
               </div>
+            </div>
+
+            {/* All Student Attendance Documents for Selected Month */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <FileText className="h-4 w-4 text-indigo-500" />
+                  <span>
+                    Month Attendance Entries ({studentMonthDocuments.length})
+                  </span>
+                </h4>
+                {extraDocumentsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950/80 dark:text-rose-200 dark:border-rose-700 flex items-center gap-1">
+                    <AlertTriangle className="h-3 w-3" />
+                    {extraDocumentsCount} Holiday / Extra {extraDocumentsCount === 1 ? "Entry" : "Entries"}
+                  </span>
+                )}
+              </div>
+
+              {studentMonthDocuments.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 italic py-1">
+                  No attendance documents recorded for {format(selectedMonth, "MMMM yyyy")}.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                  {studentMonthDocuments.map((doc) => {
+                    const flags = getDocFlags(doc);
+                    const docBadge = getStatusBadge(
+                      doc.attendanceStatus || doc.status,
+                    );
+                    const isSelectedDoc = selectedDateKey === doc.date;
+                    const isDeletingThis =
+                      deletingDocId === doc.$id ||
+                      Boolean(updatingAttendance.get(`${student.userId}-${doc.date}`));
+                    let dateLabel = doc.date;
+                    try {
+                      dateLabel = format(parseISO(doc.date), "MMM d, yyyy (EEE)");
+                    } catch {
+                      dateLabel = doc.date;
+                    }
+
+                    return (
+                      <div
+                        key={doc.$id || `${doc.date}-${doc.status}`}
+                        onClick={() => setSelectedDateKey(doc.date)}
+                        className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          flags.isExtraDoc
+                            ? "bg-rose-50/90 border-rose-300 dark:bg-rose-950/40 dark:border-rose-800"
+                            : isSelectedDoc
+                            ? "bg-indigo-50 border-indigo-400 dark:bg-indigo-950/40 dark:border-indigo-700"
+                            : "bg-white border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-800 dark:hover:bg-slate-800/70"
+                        } ${isSelectedDoc ? "ring-1 ring-indigo-500" : ""}`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900 dark:text-slate-100 font-mono text-[11px]">
+                              {dateLabel}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black border ${docBadge.cls}`}>
+                              {docBadge.badge} ({docBadge.label})
+                            </span>
+                            {doc.verificationStatus === "PENDING" && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300">
+                                Pending
+                              </span>
+                            )}
+                            {flags.reasons.map((reason) => (
+                              <span
+                                key={reason}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                  flags.isExtraDoc
+                                    ? "bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800"
+                                    : "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800"
+                                }`}
+                              >
+                                {reason}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
+                            <span>Marked: {formatAttendanceTime(doc, "hh:mm a")}</span>
+                            {doc.source && <span className="font-mono uppercase">{doc.source}</span>}
+                            {doc.remarks && (
+                              <span className="italic truncate max-w-[220px]" title={doc.remarks}>
+                                &ldquo;{doc.remarks}&rdquo;
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDateKey(doc.date)}
+                            className="px-2 py-1 rounded-md text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 cursor-pointer"
+                          >
+                            Select
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDocument(doc)}
+                            disabled={isDeletingThis}
+                            className="px-2 py-1 rounded-md text-[10px] font-bold bg-rose-100 hover:bg-rose-200 text-rose-800 dark:bg-rose-950 dark:hover:bg-rose-900 dark:text-rose-200 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            title="Remove this attendance document"
+                          >
+                            {isDeletingThis ? (
+                              <LoaderCircle className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
           </div>
@@ -1068,7 +1538,8 @@ export const StudentMonthlyAttendanceModal = ({
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                   <Palmtree className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                  Annual Leave Quotas ({selectedMonth ? format(selectedMonth, "yyyy") : "Year"})
+                  Annual Leave Quotas ({targetYear})
+                  {loadingQuota && <LoaderCircle className="h-3 w-3 animate-spin text-amber-600" />}
                 </span>
                 {(leaveQuota.isClExceeded || leaveQuota.isSlDaysExceeded || leaveQuota.isSlSpellsExceeded) && (
                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800 flex items-center gap-1">
@@ -1076,39 +1547,68 @@ export const StudentMonthlyAttendanceModal = ({
                   </span>
                 )}
               </div>
-              <StudentLeaveQuotaBadges quota={leaveQuota} layout="grid" />
+              <StudentLeaveQuotaBadges quota={leaveQuota} layout="grid" gridClassName="grid-cols-2" />
             </div>
 
             {/* Section 2: Monthly Attendance Summary */}
-            <div className="space-y-2">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-900 space-y-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
                 <CalendarDays className="h-4 w-4 text-indigo-500" />
                 Monthly Summary ({format(selectedMonth, "MMM yyyy")})
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
-                  <p className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Working Days</p>
-                  <p className="text-base font-black text-slate-800 dark:text-slate-100">{monthStats.workingDays}</p>
+                <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                  <span className="text-slate-500 text-[10px] block font-semibold">Working Days</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{monthStats.workingDays}</span>
                 </div>
 
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                  <p className="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300 tracking-wider">Present Days</p>
-                  <p className="text-base font-black text-emerald-700 dark:text-emerald-300">{monthStats.presentDays}</p>
+                <div className="bg-emerald-50/50 dark:bg-emerald-950/30 p-2 rounded-lg border border-emerald-100 dark:border-emerald-900/50">
+                  <span className="text-emerald-600 dark:text-emerald-400 text-[10px] block font-semibold">Present (P)</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-300">{monthStats.rawPresentDays}</span>
                 </div>
 
-                <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-2.5 dark:border-rose-900/60 dark:bg-rose-950/30">
-                  <p className="text-[10px] uppercase font-bold text-rose-800 dark:text-rose-300 tracking-wider">Absent Days</p>
-                  <p className="text-base font-black text-rose-700 dark:text-rose-300">{monthStats.absentDays}</p>
+                <div className="bg-rose-50/50 dark:bg-rose-950/30 p-2 rounded-lg border border-rose-100 dark:border-rose-900/50">
+                  <span className="text-rose-600 dark:text-rose-400 text-[10px] block font-semibold">Absent Days</span>
+                  <span className="font-bold text-rose-700 dark:text-rose-300">{monthStats.absentDays}</span>
                 </div>
 
-                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 dark:border-amber-900/60 dark:bg-amber-950/30">
-                  <p className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300 tracking-wider">Holidays</p>
-                  <p className="text-base font-black text-amber-700 dark:text-amber-300">{monthStats.holidaysCount}</p>
+                <div className="bg-indigo-50/50 dark:bg-indigo-950/30 p-2 rounded-lg border border-indigo-100 dark:border-indigo-900/50">
+                  <span className="text-indigo-600 dark:text-indigo-400 text-[10px] block font-semibold">Attendance %</span>
+                  <span className="font-black text-indigo-700 dark:text-indigo-300">{monthStats.percentage}%</span>
+                </div>
+
+                <div className="bg-emerald-50/30 dark:bg-emerald-950/20 p-2 rounded-lg border border-emerald-100/80 dark:border-emerald-900/40">
+                  <span className="text-emerald-700 dark:text-emerald-300 text-[10px] block font-semibold">Total Present</span>
+                  <span className="font-bold text-emerald-800 dark:text-emerald-200">{monthStats.totalPresentDays}</span>
+                </div>
+
+                <div className="bg-amber-50/50 dark:bg-amber-950/30 p-2 rounded-lg border border-amber-100 dark:border-amber-900/50">
+                  <span className="text-amber-700 dark:text-amber-400 text-[10px] block font-semibold">Holidays</span>
+                  <span className="font-bold text-amber-800 dark:text-amber-300">{monthStats.holidaysCount}</span>
+                </div>
+
+                <div className="col-span-2 grid grid-cols-4 gap-1 text-[10px] pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                  <div className="bg-amber-50/80 dark:bg-amber-950/50 p-1.5 rounded text-center border border-amber-200/50 dark:border-amber-900/50">
+                    <span className="text-amber-800 dark:text-amber-300 font-bold block text-[9px]">CL</span>
+                    <span className="font-black text-slate-800 dark:text-slate-100">{monthStats.casualLeaves}</span>
+                  </div>
+                  <div className="bg-sky-50/80 dark:bg-sky-950/50 p-1.5 rounded text-center border border-sky-200/50 dark:border-sky-900/50">
+                    <span className="text-sky-800 dark:text-sky-300 font-bold block text-[9px]">SL</span>
+                    <span className="font-black text-slate-800 dark:text-slate-100">{monthStats.sickLeaves}</span>
+                  </div>
+                  <div className="bg-purple-50/80 dark:bg-purple-950/50 p-1.5 rounded text-center border border-purple-200/50 dark:border-purple-900/50">
+                    <span className="text-purple-800 dark:text-purple-300 font-bold block text-[9px]">SPL</span>
+                    <span className="font-black text-slate-800 dark:text-slate-100">{monthStats.specialLeaves}</span>
+                  </div>
+                  <div className="bg-blue-50/80 dark:bg-blue-950/50 p-1.5 rounded text-center border border-blue-200/50 dark:border-blue-900/50">
+                    <span className="text-blue-800 dark:text-blue-300 font-bold block text-[9px]">OD</span>
+                    <span className="font-black text-slate-800 dark:text-slate-100">{monthStats.onDutyLeaves}</span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Section 3: Cumulative Performance Inception Stats */}
+            {/* Section 3: Cumulative Performance Inception Stats (Synced with Previous columns) */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-900 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
@@ -1118,7 +1618,7 @@ export const StudentMonthlyAttendanceModal = ({
                 <button
                   onClick={() => onFetchStats && onFetchStats(student.userId)}
                   disabled={loadingStats}
-                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 flex items-center gap-1 disabled:opacity-50"
+                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 >
                   {loadingStats ? (
                     <LoaderCircle className="h-3 w-3 animate-spin" />
@@ -1128,46 +1628,50 @@ export const StudentMonthlyAttendanceModal = ({
                 </button>
               </div>
 
-              {studentStats ? (
+              {prevStats ? (
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
                     <span className="text-slate-500 text-[10px] block font-semibold">Prev Working</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{studentStats.workingDays || 0}</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">{prevStats.workingDays}</span>
                   </div>
                   <div className="bg-emerald-50/50 dark:bg-emerald-950/30 p-2 rounded-lg border border-emerald-100 dark:border-emerald-900/50">
-                    <span className="text-emerald-600 dark:text-emerald-400 text-[10px] block font-semibold">Total Present</span>
-                    <span className="font-bold text-emerald-700 dark:text-emerald-300">{studentStats.totalPresent !== undefined ? studentStats.totalPresent : (studentStats.presentDays || 0)}</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 text-[10px] block font-semibold">Prev Present (P)</span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300">{prevStats.rawPresentDays}</span>
                   </div>
                   <div className="bg-rose-50/50 dark:bg-rose-950/30 p-2 rounded-lg border border-rose-100 dark:border-rose-900/50">
                     <span className="text-rose-600 dark:text-rose-400 text-[10px] block font-semibold">Prev Absent</span>
-                    <span className="font-bold text-rose-700 dark:text-rose-300">{studentStats.absentDays || 0}</span>
+                    <span className="font-bold text-rose-700 dark:text-rose-300">{prevStats.absentDays}</span>
                   </div>
                   <div className="bg-indigo-50/50 dark:bg-indigo-950/30 p-2 rounded-lg border border-indigo-100 dark:border-indigo-900/50">
                     <span className="text-indigo-600 dark:text-indigo-400 text-[10px] block font-semibold">Prev Attendance %</span>
-                    <span className="font-black text-indigo-700 dark:text-indigo-300">{studentStats.percentage || 0}%</span>
+                    <span className="font-black text-indigo-700 dark:text-indigo-300">{prevStats.percentage}%</span>
+                  </div>
+                  <div className="col-span-2 bg-emerald-50/30 dark:bg-emerald-950/20 p-2 rounded-lg border border-emerald-100/80 dark:border-emerald-900/40 flex items-center justify-between">
+                    <span className="text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">Prev Total Present (P + Leaves)</span>
+                    <span className="font-bold text-emerald-800 dark:text-emerald-200">{prevStats.totalPresent}</span>
                   </div>
                   <div className="col-span-2 grid grid-cols-4 gap-1 text-[10px] pt-1.5 border-t border-slate-200 dark:border-slate-800">
                     <div className="bg-amber-50/80 dark:bg-amber-950/50 p-1.5 rounded text-center border border-amber-200/50 dark:border-amber-900/50">
                       <span className="text-amber-800 dark:text-amber-300 font-bold block text-[9px]">CL</span>
-                      <span className="font-black text-slate-800 dark:text-slate-100">{studentStats.casualLeaves || 0}</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">{prevStats.casualLeaves}</span>
                     </div>
                     <div className="bg-sky-50/80 dark:bg-sky-950/50 p-1.5 rounded text-center border border-sky-200/50 dark:border-sky-900/50">
                       <span className="text-sky-800 dark:text-sky-300 font-bold block text-[9px]">SL</span>
-                      <span className="font-black text-slate-800 dark:text-slate-100">{studentStats.sickLeaves || 0}</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">{prevStats.sickLeaves}</span>
                     </div>
                     <div className="bg-purple-50/80 dark:bg-purple-950/50 p-1.5 rounded text-center border border-purple-200/50 dark:border-purple-900/50">
                       <span className="text-purple-800 dark:text-purple-300 font-bold block text-[9px]">SPL</span>
-                      <span className="font-black text-slate-800 dark:text-slate-100">{studentStats.specialLeaves || 0}</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">{prevStats.specialLeaves}</span>
                     </div>
                     <div className="bg-blue-50/80 dark:bg-blue-950/50 p-1.5 rounded text-center border border-blue-200/50 dark:border-blue-900/50">
                       <span className="text-blue-800 dark:text-blue-300 font-bold block text-[9px]">OD</span>
-                      <span className="font-black text-slate-800 dark:text-slate-100">{studentStats.onDutyLeaves || 0}</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">{prevStats.onDutyLeaves}</span>
                     </div>
                   </div>
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 italic">
-                  Click 'Refresh Stats' to view cumulative attendance statistics up to previous month.
+                  {loadingStats ? "Syncing previous stats..." : "Click 'Refresh Stats' to view cumulative attendance statistics up to previous month."}
                 </p>
               )}
             </div>

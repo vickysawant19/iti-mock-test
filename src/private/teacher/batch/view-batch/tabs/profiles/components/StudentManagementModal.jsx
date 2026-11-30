@@ -94,6 +94,9 @@ const StudentManagementModal = ({
                   <DialogTitle className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white truncate">
                     {displayName}
                   </DialogTitle>
+                  <Badge className="bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/25 text-[9px] font-extrabold uppercase tracking-wider shrink-0">
+                    Student 360°
+                  </Badge>
                   {selectedStudent?.presenceStatus === "online" ? (
                     <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[9px] font-bold shrink-0">
                       Online

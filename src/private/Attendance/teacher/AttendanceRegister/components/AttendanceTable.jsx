@@ -12,6 +12,9 @@ const AttendanceTable = ({
   holidays,
   attendanceMap,
   rawAttendanceMap,
+  attendanceFlagData,
+  selectedStudentId = null,
+  onToggleSelectStudent = null,
   currentMonthlyStatsMap,
   calculatePreviousMonthsData,
   formatDate,
@@ -34,14 +37,10 @@ const AttendanceTable = ({
   compactView: compactViewProp,
   setCompactView: setCompactViewProp,
 }) => {
-  const [internalCompactView, setInternalCompactView] = useState(() => {
-    if (typeof window !== "undefined") {
-      return window.innerWidth < 1024;
-    }
-    return false;
-  });
+  const [internalCompactView, setInternalCompactView] = useState(true);
 
-  const compactView = compactViewProp !== undefined ? compactViewProp : internalCompactView;
+  const compactView =
+    compactViewProp !== undefined ? compactViewProp : internalCompactView;
   const setCompactView = setCompactViewProp || setInternalCompactView;
   const daysInMonth = getDaysInMonth(selectedMonth);
   const allDays = Array.from({ length: daysInMonth }, (_, i) => i + 1);
@@ -72,7 +71,9 @@ const AttendanceTable = ({
     return { firstValidDay: start, lastValidDay: end };
   })();
 
-  const monthDates = allDays.filter((d) => d >= firstValidDay && d <= lastValidDay);
+  const monthDates = allDays.filter(
+    (d) => d >= firstValidDay && d <= lastValidDay,
+  );
 
   // Pre-compute matrix data once for both AttendanceTableBody and AttendanceTableFooter
   const matrixData = useAttendanceMatrix({
@@ -83,14 +84,22 @@ const AttendanceTable = ({
     attendanceMap,
     rawAttendanceMap,
     calculatePreviousMonthsData,
+    currentMonthlyStatsMap,
     formatDate,
   });
 
   // Dynamic Student Name Column Resizing
   const [customNameWidth, setCustomNameWidth] = useState(null);
   const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-  const defaultNameWidth = compactView ? (isMobile ? 120 : 140) : (isMobile ? 140 : 180);
-  const nameWidth = customNameWidth !== null ? customNameWidth : defaultNameWidth;
+  const defaultNameWidth = compactView
+    ? isMobile
+      ? 120
+      : 140
+    : isMobile
+      ? 140
+      : 180;
+  const nameWidth =
+    customNameWidth !== null ? customNameWidth : defaultNameWidth;
 
   const handleResizeNameWidth = (newW) => {
     setCustomNameWidth(Math.max(90, Math.min(450, newW)));
@@ -109,7 +118,9 @@ const AttendanceTable = ({
   const loadingStats = loading?.stats;
 
   // Background fetch state (when students exist)
-  const isFetching = Boolean(loadingStudents || loadingAttendance || loadingStats);
+  const isFetching = Boolean(
+    loadingStudents || loadingAttendance || loadingStats,
+  );
 
   // Determine what's currently loading for the message
   const getLoadingMessage = () => {
@@ -159,9 +170,7 @@ const AttendanceTable = ({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* ── Table Wrapper — single scroll container for BOTH axes so sticky freeze works ── */}
-      <div
-        className="attendance-scroll relative min-h-0 min-w-0 flex-1 overflow-auto border border-slate-300 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900"
-      >
+      <div className="attendance-scroll relative min-h-0 min-w-0 flex-1 overflow-auto border border-slate-300 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
         {/* Subtle Top Loading Line */}
         {isFetching && (
           <div className="sticky top-0 left-0 right-0 z-50 h-1 w-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
@@ -211,6 +220,9 @@ const AttendanceTable = ({
                 holidays={holidays}
                 attendanceMap={attendanceMap}
                 rawAttendanceMap={rawAttendanceMap}
+                attendanceFlagData={attendanceFlagData}
+                selectedStudentId={selectedStudentId}
+                onToggleSelectStudent={onToggleSelectStudent}
                 currentMonthlyStatsMap={currentMonthlyStatsMap}
                 calculatePreviousMonthsData={calculatePreviousMonthsData}
                 formatDate={formatDate}
@@ -235,6 +247,7 @@ const AttendanceTable = ({
                 attendanceMap={attendanceMap}
                 formatDate={formatDate}
                 dailyColumnTotals={matrixData.dailyColumnTotals}
+                groupColumnTotals={matrixData.groupColumnTotals}
                 columnVisibility={columnVisibility}
                 compactView={compactView}
                 nameWidthProp={nameWidth}

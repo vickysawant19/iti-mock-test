@@ -1,4 +1,4 @@
-import { ID, Query } from 'node-appwrite';
+import { ID, Query, Users } from 'node-appwrite';
 import migrateAttendanceFunc from './migrateAttendance.js';
 import migrateMonthlyStatsFunc from './migrateMonthlyStats.js';
 import {
@@ -14,22 +14,180 @@ import {
 } from './statsHelper.js';
 import PermissionPolicy from './policies/permissionPolicy.js';
 
-const getBatchTeamPermissions = async (tablesDB, DB_ID, batchId, fallbackTeamId = null) => {
-  let teamId = fallbackTeamId;
-  if (!teamId && batchId) {
-    try {
-      const BATCH_COL_ID = process.env.BATCH_COLLECTION_ID || '66936df000108d8e2364';
-      const batchDoc = await tablesDB.getRow({
-        databaseId: DB_ID,
-        tableId: BATCH_COL_ID,
-        rowId: batchId,
-      }).catch(() => null);
-      teamId = batchDoc?.teamId;
-    } catch (e) {
-      // ignore
-    }
+const BATCH_COLLECTION_ID = process.env.BATCH_COLLECTION_ID || '66936df000108d8e2364';
+const BATCH_STUDENTS_COLLECTION_ID = process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
+const HOLIDAY_DAYS_COLLECTION_ID = process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
+const STAFF_LABELS = new Set(['teacher', 'admin', 'instructor', 'staff']);
+
+const normalizeAttendanceDate = (rawDate) => {
+  if (rawDate === null || rawDate === undefined) {
+    throw new Error('Invalid attendance date format; expected YYYY-MM-DD');
   }
-  return teamId ? PermissionPolicy.attendance(teamId) : [];
+  const str = rawDate instanceof Date
+    ? rawDate.toISOString().slice(0, 10)
+    : String(rawDate).trim();
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) {
+    throw new Error(`Invalid attendance date "${str}"; expected YYYY-MM-DD`);
+  }
+  const [, ys, ms, ds] = match;
+  const y = Number(ys);
+  const m = Number(ms);
+  const d = Number(ds);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== m ||
+    check.getUTCDate() !== d
+  ) {
+    throw new Error(`Invalid calendar date "${match[0]}"`);
+  }
+  return `${ys}-${ms}-${ds}`;
+};
+
+const getEnrollmentDateStr = (raw) => {
+  if (!raw) return null;
+  const m = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : null;
+};
+
+const isDuplicateConflictError = (err) =>
+  err?.code === 409 ||
+  err?.type === 'document_already_exists' ||
+  err?.type === 'row_already_exists' ||
+  /already exists|duplicate|unique/i.test(err?.message || '');
+
+const fetchAllTableRows = async (tablesDB, DB_ID, tableId, baseQueries = []) => {
+  const PAGE_SIZE = 500;
+  const allRows = [];
+  let offset = 0;
+  while (true) {
+    const res = await tablesDB.listRows({
+      databaseId: DB_ID,
+      tableId,
+      queries: [...baseQueries, Query.limit(PAGE_SIZE), Query.offset(offset)],
+    });
+    const rows = res?.rows || res?.documents || [];
+    allRows.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+    offset += rows.length;
+  }
+  return allRows;
+};
+
+const getBatchContext = async (tablesDB, DB_ID, batchId, fallbackTeamId = null) => {
+  let batchDoc = null;
+  if (batchId) {
+    batchDoc = await tablesDB.getRow({
+      databaseId: DB_ID,
+      tableId: BATCH_COLLECTION_ID,
+      rowId: batchId,
+    }).catch(() => null);
+  }
+  return {
+    batchDoc,
+    teamId: fallbackTeamId || batchDoc?.teamId || null,
+    teacherId: batchDoc?.teacherId || null,
+  };
+};
+
+const getBatchTeamPermissions = async (tablesDB, DB_ID, batchId, fallbackTeamId = null, studentId = null) => {
+  const { teamId } = await getBatchContext(tablesDB, DB_ID, batchId, fallbackTeamId);
+  return PermissionPolicy.attendance(teamId, studentId);
+};
+
+const getBatchStudentMap = async (tablesDB, DB_ID, batchId) => {
+  const bsRows = await fetchAllTableRows(tablesDB, DB_ID, BATCH_STUDENTS_COLLECTION_ID, [
+    Query.equal('batchId', batchId),
+  ]).catch(() => []);
+
+  const enrollmentMap = new Map();
+  const studentSet = new Set();
+  bsRows.forEach((row) => {
+    if (!row?.studentId) return;
+    const cleanId = String(row.studentId).trim();
+    studentSet.add(cleanId);
+    const ed = getEnrollmentDateStr(row.enrollmentDate || row.joinedAt);
+    if (ed) enrollmentMap.set(cleanId, ed);
+  });
+  return { enrollmentMap, studentSet };
+};
+
+const isBatchHoliday = async (tablesDB, DB_ID, batchId, formattedDate) => {
+  const res = await tablesDB.listRows({
+    databaseId: DB_ID,
+    tableId: HOLIDAY_DAYS_COLLECTION_ID,
+    queries: [
+      Query.equal('batchId', batchId),
+      Query.equal('date', formattedDate),
+      Query.limit(1),
+    ],
+  }).catch(() => ({ rows: [], documents: [] }));
+  const rows = res?.rows || res?.documents || [];
+  return rows.length > 0;
+};
+
+const getBatchHolidayDateSet = async (tablesDB, DB_ID, batchId, dates) => {
+  const uniqueDates = Array.from(new Set(dates.filter(Boolean)));
+  if (uniqueDates.length === 0) return new Set();
+  const holidaySet = new Set();
+  for (let i = 0; i < uniqueDates.length; i += 100) {
+    const chunk = uniqueDates.slice(i, i + 100);
+    const rows = await fetchAllTableRows(tablesDB, DB_ID, HOLIDAY_DAYS_COLLECTION_ID, [
+      Query.equal('batchId', batchId),
+      Query.equal('date', chunk),
+    ]).catch(() => []);
+    rows.forEach((h) => {
+      if (h?.date) holidaySet.add(String(h.date).trim().slice(0, 10));
+    });
+  }
+  return holidaySet;
+};
+
+const findExistingAttendanceRow = async (tablesDB, DB_ID, tableId, userId, batchId, formattedDate) => {
+  const res = await tablesDB.listRows({
+    databaseId: DB_ID,
+    tableId,
+    queries: [
+      Query.equal('userId', userId),
+      Query.equal('batchId', batchId),
+      Query.equal('date', formattedDate),
+      Query.limit(1),
+    ],
+  });
+  const rows = res?.rows || res?.documents || [];
+  return rows[0] || null;
+};
+
+const createCallerGuard = (req, client) => {
+  const callerId = String(req?.headers?.['x-appwrite-user-id'] || '').trim();
+  let cachedUser = undefined;
+
+  const requireAuthenticated = () => {
+    if (!callerId) {
+      throw new Error('Authentication required for attendance actions');
+    }
+    return callerId;
+  };
+
+  const isStaff = async (batchDoc = null) => {
+    requireAuthenticated();
+    if (batchDoc?.teacherId && batchDoc.teacherId === callerId) {
+      return true;
+    }
+    if (cachedUser === undefined) {
+      try {
+        const users = new Users(client);
+        cachedUser = await users.get(callerId);
+      } catch {
+        cachedUser = null;
+      }
+    }
+    const labels = Array.isArray(cachedUser?.labels) ? cachedUser.labels : [];
+    return labels.some((label) => STAFF_LABELS.has(String(label).trim().toLowerCase()));
+  };
+
+  return { callerId, requireAuthenticated, isStaff };
 };
 
 export const handleAttendanceAction = async (action, req, res, client, tablesDB, log, error) => {
@@ -37,6 +195,7 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
   const NEW_ATTENDANCE_COL_ID = 'newAttendance';
   const STATS_COLLECTION_ID = 'userBatchStats';
   const logger = typeof log === 'function' ? log : console.log;
+  const caller = createCallerGuard(req, client);
 
   switch (action) {
     case 'migrateAttendance': {
@@ -129,81 +288,75 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
     }
     case 'markBatchAttendance': {
       const t0 = Date.now();
-      const { batchId, date, attendanceData, teamId } = req.bodyJson;
-      if (!batchId || !date || !attendanceData) {
+      const { batchId: rawBatchId, date: rawDate, attendanceData, teamId: fallbackTeamId } = req.bodyJson;
+      const batchId = String(rawBatchId || '').trim();
+      if (!batchId || !rawDate || !Array.isArray(attendanceData)) {
         throw new Error('Missing required fields for markBatchAttendance');
+      }
+
+      const date = normalizeAttendanceDate(rawDate);
+      const { batchDoc, teamId, teacherId } = await getBatchContext(tablesDB, DB_ID, batchId, fallbackTeamId);
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can mark batch attendance');
       }
 
       logger(`[markBatchAttendance] START batch=${batchId}, date=${date}, items=${attendanceData.length}`);
 
-      const teamPermissions = await getBatchTeamPermissions(tablesDB, DB_ID, batchId, teamId);
+      const [{ enrollmentMap, studentSet }, isHoliday, existingRows] = await Promise.all([
+        getBatchStudentMap(tablesDB, DB_ID, batchId),
+        isBatchHoliday(tablesDB, DB_ID, batchId, date),
+        fetchAllTableRows(tablesDB, DB_ID, NEW_ATTENDANCE_COL_ID, [
+          Query.equal('batchId', batchId),
+          Query.equal('date', date),
+        ]).catch(() => []),
+      ]);
 
-      // Fetch batchStudents for enrollment date validation
-      const BATCH_STUDENTS_COL_ID = process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
-      const batchStudentsRes = await tablesDB.listRows({
-        databaseId: DB_ID,
-        tableId: BATCH_STUDENTS_COL_ID,
-        queries: [Query.equal('batchId', batchId), Query.limit(500)]
-      }).catch(() => ({ rows: [], documents: [] }));
-
-      const bsRows = batchStudentsRes.rows || batchStudentsRes.documents || [];
-
-      const getEnrollmentDateStr = (raw) => {
-        if (!raw) return null;
-        const m = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
-        return m ? m[1] : null;
-      };
-
-      const enrollmentMap = new Map();
-      bsRows.forEach((row) => {
-        const ed = getEnrollmentDateStr(row.enrollmentDate || row.joinedAt);
-        if (row.studentId && ed) {
-          enrollmentMap.set(row.studentId, ed);
+      const existingRecordsMap = new Map();
+      existingRows.forEach((doc) => {
+        if (doc?.userId && !existingRecordsMap.has(doc.userId)) {
+          existingRecordsMap.set(doc.userId, doc);
         }
       });
 
-      logger(`[markBatchAttendance] Permissions & students loaded in ${Date.now() - t0}ms`);
+      logger(`[markBatchAttendance] Context & existing docs loaded in ${Date.now() - t0}ms (found ${existingRecordsMap.size})`);
 
-      // 1. Fetch existing attendance docs for that batch and date
-      const existingDocsRes = await tablesDB.listRows({
-        databaseId: DB_ID,
-        tableId: NEW_ATTENDANCE_COL_ID,
-        queries: [
-          Query.equal('batchId', batchId),
-          Query.equal('date', date),
-          Query.limit(500),
-        ]
-      }).catch(() => ({ rows: [], documents: [] }));
-
-      const existingRows = existingDocsRes.rows || existingDocsRes.documents || [];
-      const existingRecordsMap = new Map(
-        existingRows.map((doc) => [doc.userId, doc])
-      );
-
-      logger(`[markBatchAttendance] Existing docs loaded in ${Date.now() - t0}ms (found ${existingRecordsMap.size})`);
+      // Deduplicate incoming attendanceData by userId (last entry wins)
+      const dedupedInputMap = new Map();
+      attendanceData.forEach((record) => {
+        const uid = String(record?.userId || '').trim();
+        if (uid) dedupedInputMap.set(uid, { ...record, userId: uid });
+      });
 
       const newRecords = [];
       const existingToUpdate = [];
       const statsToUpdate = [];
 
-      attendanceData.forEach((record) => {
+      dedupedInputMap.forEach((record) => {
+        const isStudentTarget = studentSet.has(record.userId) || (teacherId && record.userId !== teacherId);
+
         // Skip marking attendance if date is prior to student's enrollment date
         const studentEnrollDate = enrollmentMap.get(record.userId);
-        if (studentEnrollDate && date < studentEnrollDate) {
+        if (isStudentTarget && studentEnrollDate && date < studentEnrollDate) {
           logger(`Skipping attendance for user ${record.userId} on ${date}: date is before enrollment date ${studentEnrollDate}`);
           return;
         }
 
         const existing = existingRecordsMap.get(record.userId);
         const dayType = record.dayType || (record.isHoliday ? 'HOLIDAY' : 'WORKING');
-        const attendanceStatus = record.attendanceStatus || (record.status ? record.status.toUpperCase() : 'PRESENT');
+        const attendanceStatus = record.attendanceStatus || (record.status ? String(record.status).toUpperCase() : 'PRESENT');
         const leaveType = record.leaveType || null;
         const source = record.source || 'MANUAL';
         const syncStatus = record.syncStatus || 'SYNCED';
         const holidayId = record.holidayId || null;
         const remarks = record.remarks || null;
         const status = record.status || attendanceStatus.toLowerCase();
-        const isHoliday = record.isHoliday !== undefined ? record.isHoliday : (dayType === 'HOLIDAY');
+        const isRecordHoliday = record.isHoliday !== undefined ? record.isHoliday : (dayType === 'HOLIDAY');
+        const rowPermissions = PermissionPolicy.attendance(teamId, record.userId);
+
+        if (isHoliday && isStudentTarget) {
+          logger(`Skipping student attendance for user ${record.userId} on ${date}: date is marked as holiday`);
+          return;
+        }
 
         if (existing) {
           const needsUpdate =
@@ -212,7 +365,9 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
             existing.dayType !== dayType ||
             existing.leaveType !== leaveType ||
             existing.remarks !== remarks ||
-            existing.verificationStatus === 'PENDING';
+            existing.verificationStatus === 'PENDING' ||
+            !Array.isArray(existing.$permissions) ||
+            existing.$permissions.length === 0;
 
           if (needsUpdate) {
             const nextRevision = (existing.revision || 1) + 1;
@@ -233,12 +388,12 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
               holidayId,
               remarks,
               verificationStatus: 'VERIFIED',
-              verifiedBy: record.verifiedBy || null,
+              verifiedBy: record.verifiedBy || caller.callerId || null,
               verifiedAt: new Date().toISOString(),
               rejectionReason: null,
-              ...(teamPermissions.length > 0 ? { $permissions: teamPermissions } : {}),
+              $permissions: rowPermissions,
             });
-            statsToUpdate.push({ ...record, dayType, attendanceStatus, status, isHoliday });
+            statsToUpdate.push({ ...record, dayType, attendanceStatus, status, isHoliday: isRecordHoliday });
           }
         } else {
           newRecords.push({
@@ -257,13 +412,13 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
             holidayId,
             remarks,
             verificationStatus: 'VERIFIED',
-            verifiedBy: record.verifiedBy || null,
+            verifiedBy: record.verifiedBy || caller.callerId || null,
             verifiedAt: new Date().toISOString(),
             rejectionReason: null,
             markedAt: new Date().toISOString(),
-            ...(teamPermissions.length > 0 ? { $permissions: teamPermissions } : {}),
+            $permissions: rowPermissions,
           });
-          statsToUpdate.push({ ...record, dayType, attendanceStatus, status, isHoliday });
+          statsToUpdate.push({ ...record, dayType, attendanceStatus, status, isHoliday: isRecordHoliday });
         }
       });
 
@@ -315,94 +470,170 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
       return {
         success: results.success,
         errors: [],
-        total: attendanceData.length,
+        total: dedupedInputMap.size,
         created: results.created,
         updated: results.updated,
-        unchanged: attendanceData.length - results.created - results.updated,
+        unchanged: dedupedInputMap.size - results.created - results.updated,
         failed: 0,
         durationMs: Date.now() - t0,
       };
     }
     case 'createMultipleAttendance': {
       const t0 = Date.now();
+      caller.requireAuthenticated();
       const { attendanceRecords } = req.bodyJson;
       if (!attendanceRecords || !Array.isArray(attendanceRecords) || attendanceRecords.length === 0) {
         return { success: [], created: 0, total: 0 };
       }
 
-      const batchId = attendanceRecords[0]?.batchId;
-      const BATCH_STUDENTS_COL_ID = process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
-      const batchStudentsRes = await tablesDB.listRows({
-        databaseId: DB_ID,
-        tableId: BATCH_STUDENTS_COL_ID,
-        queries: [Query.equal('batchId', batchId), Query.limit(500)]
-      }).catch(() => ({ rows: [], documents: [] }));
+      // Canonicalize & deduplicate incoming records by (userId, batchId, date)
+      const normalizedInputMap = new Map();
+      for (const r of attendanceRecords) {
+        const cleanUserId = String(r?.userId || '').trim();
+        const cleanBatchId = String(r?.batchId || '').trim();
+        if (!cleanUserId || !cleanBatchId || !r?.date) continue;
+        const cleanDate = normalizeAttendanceDate(r.date);
+        normalizedInputMap.set(`${cleanUserId}::${cleanBatchId}::${cleanDate}`, {
+          ...r,
+          userId: cleanUserId,
+          batchId: cleanBatchId,
+          date: cleanDate,
+        });
+      }
 
-      const bsRows = batchStudentsRes.rows || batchStudentsRes.documents || [];
-
-      const getEnrollmentDateStr = (raw) => {
-        if (!raw) return null;
-        const m = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
-        return m ? m[1] : null;
-      };
-
-      const enrollmentMap = new Map();
-      bsRows.forEach((row) => {
-        const ed = getEnrollmentDateStr(row.enrollmentDate || row.joinedAt);
-        if (row.studentId && ed) {
-          enrollmentMap.set(row.studentId, ed);
-        }
-      });
-
-      const validRecords = attendanceRecords.filter((r) => {
-        const studentEnrollDate = enrollmentMap.get(r.userId);
-        if (studentEnrollDate && r.date < studentEnrollDate) {
-          logger(`Skipping createMultipleAttendance for user ${r.userId} on ${r.date}: date is before enrollment date ${studentEnrollDate}`);
-          return false;
-        }
-        return true;
-      });
-
-      if (validRecords.length === 0) {
+      if (normalizedInputMap.size === 0) {
         return { success: [], created: 0, total: attendanceRecords.length };
       }
 
-      const recordsToInsert = validRecords.map((r) => ({
-        $id: ID.unique(),
-        userId: r.userId,
-        batchId: r.batchId,
-        tradeId: r.tradeId || null,
-        date: r.date,
-        status: r.status,
-        remarks: r.remarks || null,
-        markedAt: new Date().toISOString(),
-      }));
+      // Group records by batchId so each batch context/holidays/existing rows is loaded cleanly
+      const byBatch = new Map();
+      normalizedInputMap.forEach((rec) => {
+        if (!byBatch.has(rec.batchId)) byBatch.set(rec.batchId, []);
+        byBatch.get(rec.batchId).push(rec);
+      });
 
-      const createdDocs = await bulkUpsertDocuments(
+      const recordsToSave = [];
+      const statsGroups = new Map(); // batchId::yearMonth -> { batchId, date, newRecords, existingMap }
+
+      for (const [bId, batchRecords] of byBatch.entries()) {
+        const { batchDoc, teamId, teacherId } = await getBatchContext(tablesDB, DB_ID, bId);
+        const callerIsStaff = await caller.isStaff(batchDoc);
+        if (!callerIsStaff && batchRecords.some((r) => r.userId !== caller.callerId)) {
+          throw new Error('Unauthorized to mark attendance for other users');
+        }
+
+        const [{ enrollmentMap, studentSet }, holidaySet] = await Promise.all([
+          getBatchStudentMap(tablesDB, DB_ID, bId),
+          getBatchHolidayDateSet(tablesDB, DB_ID, bId, batchRecords.map((r) => r.date)),
+        ]);
+
+        // Load existing rows for target dates to make writes idempotent
+        const uniqueDates = Array.from(new Set(batchRecords.map((r) => r.date)));
+        const existingMap = new Map();
+        for (let i = 0; i < uniqueDates.length; i += 100) {
+          const dateChunk = uniqueDates.slice(i, i + 100);
+          const rows = await fetchAllTableRows(tablesDB, DB_ID, NEW_ATTENDANCE_COL_ID, [
+            Query.equal('batchId', bId),
+            Query.equal('date', dateChunk),
+          ]).catch(() => []);
+          rows.forEach((doc) => {
+            if (doc?.userId && doc?.date) {
+              const key = `${doc.userId}::${String(doc.date).slice(0, 10)}`;
+              if (!existingMap.has(key)) existingMap.set(key, doc);
+            }
+          });
+        }
+
+        for (const r of batchRecords) {
+          const isStudentTarget = studentSet.has(r.userId) || (teacherId && r.userId !== teacherId);
+          const studentEnrollDate = enrollmentMap.get(r.userId);
+          if (isStudentTarget && studentEnrollDate && r.date < studentEnrollDate) {
+            logger(`Skipping createMultipleAttendance for user ${r.userId} on ${r.date}: date is before enrollment date ${studentEnrollDate}`);
+            continue;
+          }
+          if (isStudentTarget && holidaySet.has(r.date)) {
+            logger(`Skipping createMultipleAttendance for student ${r.userId} on ${r.date}: holiday`);
+            continue;
+          }
+
+          const existing = existingMap.get(`${r.userId}::${r.date}`);
+          if (existing && !callerIsStaff && existing.verificationStatus === 'VERIFIED' && String(existing.status || '').toLowerCase() !== 'absent' && !existing.autoGenerated) {
+            continue;
+          }
+
+          const finalStatus = r.status || (r.attendanceStatus ? String(r.attendanceStatus).toLowerCase() : 'present');
+          const finalAttendanceStatus = r.attendanceStatus || String(finalStatus).toUpperCase();
+          const finalVerificationStatus = callerIsStaff ? (r.verificationStatus || 'VERIFIED') : (r.verificationStatus || 'PENDING');
+          const payload = {
+            $id: existing ? existing.$id : ID.unique(),
+            userId: r.userId,
+            batchId: bId,
+            tradeId: r.tradeId || existing?.tradeId || null,
+            date: r.date,
+            status: finalStatus,
+            attendanceStatus: finalAttendanceStatus,
+            dayType: r.dayType || 'WORKING',
+            leaveType: r.leaveType ?? null,
+            source: r.source || 'MANUAL',
+            revision: existing ? (existing.revision || 1) + 1 : 1,
+            syncStatus: r.syncStatus || 'SYNCED',
+            holidayId: r.holidayId || null,
+            remarks: r.remarks ?? null,
+            verificationStatus: finalVerificationStatus,
+            verifiedBy: r.verifiedBy ?? (finalVerificationStatus === 'VERIFIED' ? caller.callerId : null),
+            verifiedAt: r.verifiedAt ?? (finalVerificationStatus === 'VERIFIED' ? new Date().toISOString() : null),
+            rejectionReason: r.rejectionReason ?? null,
+            markedAt: r.markedAt || new Date().toISOString(),
+            $permissions: PermissionPolicy.attendance(teamId, r.userId),
+          };
+          recordsToSave.push(payload);
+
+          if (finalVerificationStatus !== 'PENDING') {
+            const ym = r.date.substring(0, 7);
+            const gKey = `${bId}::${ym}`;
+            if (!statsGroups.has(gKey)) {
+              statsGroups.set(gKey, {
+                batchId: bId,
+                date: r.date,
+                records: [],
+                prevMap: new Map(),
+              });
+            }
+            const grp = statsGroups.get(gKey);
+            grp.records.push(payload);
+            if (existing) grp.prevMap.set(r.userId, existing);
+          }
+        }
+      }
+
+      if (recordsToSave.length === 0) {
+        return { success: [], created: 0, total: attendanceRecords.length, durationMs: Date.now() - t0 };
+      }
+
+      const savedDocs = await bulkUpsertDocuments(
         tablesDB,
         DB_ID,
         NEW_ATTENDANCE_COL_ID,
-        recordsToInsert,
+        recordsToSave,
         logger
       );
 
-      // Update stats fast & incrementally for all marked students
-      if (recordsToInsert.length > 0) {
+      for (const grp of statsGroups.values()) {
         try {
           await updateIncrementalMonthlyAttendanceStats(
             tablesDB,
             DB_ID,
-            recordsToInsert[0].batchId,
-            recordsToInsert[0].date,
-            recordsToInsert,
-            new Map(),
+            grp.batchId,
+            grp.date,
+            grp.records,
+            grp.prevMap,
             logger
           );
           await bulkUpdateBatchStats(
             tablesDB,
-            recordsToInsert[0].batchId,
-            recordsToInsert[0].date,
-            recordsToInsert,
+            grp.batchId,
+            grp.date,
+            grp.records,
             logger
           );
         } catch (err) {
@@ -411,38 +642,57 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
       }
 
       return {
-        success: createdDocs,
+        success: savedDocs,
         errors: [],
         total: attendanceRecords.length,
-        created: createdDocs.length,
-        failed: 0,
+        created: savedDocs.length,
+        failed: Math.max(0, recordsToSave.length - savedDocs.length),
         durationMs: Date.now() - t0,
       };
     }
-    case 'deleteAttendance':
     case 'deleteMultipleAttendance': {
       const t0 = Date.now();
-      const rawDocIds = req.bodyJson.documentIds || (req.bodyJson.documentId ? [req.bodyJson.documentId] : []);
-      const documentIds = Array.isArray(rawDocIds) ? rawDocIds : [rawDocIds];
-      if (documentIds.length === 0) {
+      caller.requireAuthenticated();
+      const { documentIds } = req.bodyJson;
+      if (!documentIds || !Array.isArray(documentIds) || documentIds.length === 0) {
         return { deletedIds: [] };
       }
 
-      // Fetch records before deleting to get userId, batchId, date
-      const existingDocs = await tablesDB.listRows({
-        databaseId: DB_ID,
-        tableId: NEW_ATTENDANCE_COL_ID,
-        queries: [Query.equal('$id', documentIds), Query.limit(500)]
-      }).then((res) => res.rows || res.documents || []).catch(() => []);
+      // Fetch records before deleting to authorize and get userId, batchId, date
+      const existingDocs = [];
+      for (let i = 0; i < documentIds.length; i += 100) {
+        const chunkIds = documentIds.slice(i, i + 100);
+        const rows = await tablesDB.listRows({
+          databaseId: DB_ID,
+          tableId: NEW_ATTENDANCE_COL_ID,
+          queries: [Query.equal('$id', chunkIds), Query.limit(100)]
+        }).then((res) => res.rows || res.documents || []).catch(() => []);
+        existingDocs.push(...rows);
+      }
 
-      await deleteTableRows(
-        tablesDB,
-        DB_ID,
-        NEW_ATTENDANCE_COL_ID,
-        [Query.equal('$id', documentIds)],
-        documentIds,
-        logger
-      );
+      const firstBatchId = existingDocs[0]?.batchId || null;
+      const { batchDoc } = firstBatchId ? await getBatchContext(tablesDB, DB_ID, firstBatchId) : { batchDoc: null };
+      const callerIsStaff = await caller.isStaff(batchDoc);
+      if (!callerIsStaff) {
+        const allSelfPending = existingDocs.length > 0 && existingDocs.every(
+          (doc) => doc.userId === caller.callerId && doc.verificationStatus === 'PENDING'
+        );
+        if (!allSelfPending) {
+          throw new Error('Unauthorized to delete selected attendance records');
+        }
+      }
+
+      for (let i = 0; i < documentIds.length; i += 100) {
+        const chunkIds = documentIds.slice(i, i + 100);
+        await deleteTableRows(
+          tablesDB,
+          DB_ID,
+          NEW_ATTENDANCE_COL_ID,
+          [Query.equal('$id', chunkIds)],
+          chunkIds,
+          logger
+        );
+      }
 
       // Fast incremental monthly stats update for deleted attendance records
       try {
@@ -468,11 +718,12 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
       return { deletedIds: documentIds, durationMs: Date.now() - t0 };
     }
     case 'createAttendance': {
+      caller.requireAuthenticated();
       const {
-        userId,
-        batchId,
+        userId: rawUserId,
+        batchId: rawBatchId,
         tradeId,
-        date,
+        date: rawDate,
         status,
         attendanceStatus,
         dayType,
@@ -484,54 +735,171 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
         verifiedBy,
         verifiedAt,
         rejectionReason,
+        skipStats,
       } = req.bodyJson;
-      if (!userId || !batchId || !date) {
+      const userId = String(rawUserId || '').trim();
+      const batchId = String(rawBatchId || '').trim();
+      if (!userId || !batchId || !rawDate) {
         throw new Error('Missing required fields for createAttendance');
       }
 
-      const finalStatus = status || (attendanceStatus ? attendanceStatus.toLowerCase() : 'present');
-      const finalAttendanceStatus = attendanceStatus || (status ? status.toUpperCase() : 'PRESENT');
-      const finalDayType = dayType || 'WORKING';
-      const finalVerificationStatus = verificationStatus || 'VERIFIED';
-
-      const result = await tablesDB.createRow({
-        databaseId: DB_ID,
-        tableId: NEW_ATTENDANCE_COL_ID,
-        rowId: ID.unique(),
-        data: {
-          userId,
-          batchId,
-          tradeId: tradeId || null,
-          date,
-          status: finalStatus,
-          attendanceStatus: finalAttendanceStatus,
-          dayType: finalDayType,
-          leaveType: leaveType || null,
-          source: source || 'MANUAL',
-          revision: 1,
-          syncStatus: 'SYNCED',
-          holidayId: holidayId || null,
-          remarks: remarks || null,
-          verificationStatus: finalVerificationStatus,
-          verifiedBy: verifiedBy || null,
-          verifiedAt: verifiedAt || null,
-          rejectionReason: rejectionReason || null,
-          markedAt: req.bodyJson.markedAt || new Date().toISOString(),
-        }
-      });
-
-      // Update monthlyAttendanceStats (only if verified, skipping PENDING records)
-      if (finalVerificationStatus !== 'PENDING') {
-        try {
-          await updateMonthlyAttendanceStatsHelper(tablesDB, userId, batchId, date, logger);
-        } catch (err) {
-          logger(`Failed stats update on createAttendance: ${err.message}`);
-        }
+      const date = normalizeAttendanceDate(rawDate);
+      const { batchDoc, teamId, teacherId } = await getBatchContext(tablesDB, DB_ID, batchId);
+      const callerIsStaff = await caller.isStaff(batchDoc);
+      if (!callerIsStaff && caller.callerId !== userId) {
+        throw new Error('Unauthorized to mark attendance for another user');
       }
 
+      const [{ enrollmentMap, studentSet }, holidayExists] = await Promise.all([
+        getBatchStudentMap(tablesDB, DB_ID, batchId),
+        isBatchHoliday(tablesDB, DB_ID, batchId, date),
+      ]);
+
+      const isStudentTarget = studentSet.has(userId) || (teacherId && userId !== teacherId);
+      const studentEnrollDate = enrollmentMap.get(userId);
+      if (isStudentTarget && studentEnrollDate && date < studentEnrollDate) {
+        throw new Error(`Cannot mark attendance before enrollment date (${studentEnrollDate})`);
+      }
+      if (isStudentTarget && holidayExists) {
+        throw new Error(`Cannot mark student attendance on holiday (${date})`);
+      }
+
+      const finalStatus = status || (attendanceStatus ? String(attendanceStatus).toLowerCase() : 'present');
+      const finalAttendanceStatus = attendanceStatus || String(finalStatus).toUpperCase();
+      const finalDayType = dayType || 'WORKING';
+      const finalLeaveType = leaveType ?? null;
+      const finalVerificationStatus = callerIsStaff ? (verificationStatus || 'VERIFIED') : (verificationStatus || 'VERIFIED');
+      const finalVerifiedBy = verifiedBy ?? (finalVerificationStatus === 'VERIFIED' ? caller.callerId : null);
+      const finalVerifiedAt = verifiedAt ?? (finalVerificationStatus === 'VERIFIED' ? new Date().toISOString() : null);
+      const nowIso = req.bodyJson.markedAt || new Date().toISOString();
+      const rowPermissions = PermissionPolicy.attendance(teamId, userId);
+
+      const syncStatsIfNeeded = async () => {
+        if (finalVerificationStatus !== 'PENDING' && !skipStats && isStudentTarget) {
+          try {
+            await updateMonthlyAttendanceStatsHelper(tablesDB, userId, batchId, date, logger);
+          } catch (err) {
+            logger(`Failed stats update on createAttendance: ${err.message}`);
+          }
+        }
+      };
+
+      const applyUpdateToExisting = async (existingRow) => {
+        const samePayload =
+          existingRow.status === finalStatus &&
+          existingRow.attendanceStatus === finalAttendanceStatus &&
+          (existingRow.leaveType || null) === (finalLeaveType || null) &&
+          (existingRow.remarks || null) === (remarks || null) &&
+          existingRow.verificationStatus === finalVerificationStatus;
+
+        if (samePayload && Array.isArray(existingRow.$permissions) && existingRow.$permissions.length > 0) {
+          return existingRow;
+        }
+
+        if (
+          !callerIsStaff &&
+          existingRow.verificationStatus === 'VERIFIED' &&
+          String(existingRow.status || '').toLowerCase() !== 'absent' &&
+          !existingRow.autoGenerated
+        ) {
+          if (existingRow.status === finalStatus && existingRow.attendanceStatus === finalAttendanceStatus) {
+            return existingRow;
+          }
+          throw new Error('Verified attendance cannot be modified by student');
+        }
+
+        const updated = await tablesDB.updateRow({
+          databaseId: DB_ID,
+          tableId: NEW_ATTENDANCE_COL_ID,
+          rowId: existingRow.$id,
+          data: {
+            tradeId: tradeId || existingRow.tradeId || null,
+            status: finalStatus,
+            attendanceStatus: finalAttendanceStatus,
+            dayType: finalDayType,
+            leaveType: finalLeaveType,
+            source: source || existingRow.source || 'MANUAL',
+            revision: (existingRow.revision || 1) + 1,
+            syncStatus: 'SYNCED',
+            holidayId: holidayId || null,
+            remarks: remarks ?? null,
+            verificationStatus: finalVerificationStatus,
+            verifiedBy: finalVerifiedBy,
+            verifiedAt: finalVerifiedAt,
+            rejectionReason: rejectionReason ?? null,
+            markedAt: nowIso,
+          },
+          permissions: rowPermissions,
+        });
+        await syncStatsIfNeeded();
+        return updated;
+      };
+
+      // Idempotent pre-check on (userId, batchId, date)
+      const preExisting = await findExistingAttendanceRow(
+        tablesDB,
+        DB_ID,
+        NEW_ATTENDANCE_COL_ID,
+        userId,
+        batchId,
+        date
+      ).catch(() => null);
+
+      if (preExisting) {
+        return await applyUpdateToExisting(preExisting);
+      }
+
+      let result;
+      try {
+        result = await tablesDB.createRow({
+          databaseId: DB_ID,
+          tableId: NEW_ATTENDANCE_COL_ID,
+          rowId: ID.unique(),
+          data: {
+            userId,
+            batchId,
+            tradeId: tradeId || null,
+            date,
+            status: finalStatus,
+            attendanceStatus: finalAttendanceStatus,
+            dayType: finalDayType,
+            leaveType: finalLeaveType,
+            source: source || 'MANUAL',
+            revision: 1,
+            syncStatus: 'SYNCED',
+            holidayId: holidayId || null,
+            remarks: remarks || null,
+            verificationStatus: finalVerificationStatus,
+            verifiedBy: finalVerifiedBy,
+            verifiedAt: finalVerifiedAt,
+            rejectionReason: rejectionReason || null,
+            markedAt: nowIso,
+          },
+          permissions: rowPermissions,
+        });
+      } catch (err) {
+        if (!isDuplicateConflictError(err)) {
+          throw err;
+        }
+        // Race condition caught by idx_user_batch_date: re-query and update winning row idempotently
+        const winningRow = await findExistingAttendanceRow(
+          tablesDB,
+          DB_ID,
+          NEW_ATTENDANCE_COL_ID,
+          userId,
+          batchId,
+          date
+        );
+        if (!winningRow) throw err;
+        logger(`[createAttendance] Resolved 409 unique conflict for ${userId}/${batchId}/${date} -> row ${winningRow.$id}`);
+        return await applyUpdateToExisting(winningRow);
+      }
+
+      await syncStatsIfNeeded();
       return result;
     }
     case 'updateAttendance': {
+      caller.requireAuthenticated();
       const { documentId, updates } = req.bodyJson;
       if (!documentId || !updates) {
         throw new Error('Missing documentId or updates for updateAttendance');
@@ -543,33 +911,72 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
         rowId: documentId
       }).catch(() => null);
 
+      if (!existingRecord) {
+        throw new Error('Attendance record not found');
+      }
+
+      const { batchDoc, teamId } = await getBatchContext(tablesDB, DB_ID, existingRecord.batchId);
+      const callerIsStaff = await caller.isStaff(batchDoc);
+      if (!callerIsStaff && existingRecord.userId !== caller.callerId) {
+        throw new Error('Unauthorized to update this attendance record');
+      }
+      if (
+        !callerIsStaff &&
+        existingRecord.verificationStatus === 'VERIFIED' &&
+        String(existingRecord.status || '').toLowerCase() !== 'absent' &&
+        !existingRecord.autoGenerated
+      ) {
+        throw new Error('Verified attendance cannot be updated by student');
+      }
+
+      const cleanUpdates = { ...updates };
+      if (cleanUpdates.date !== undefined) {
+        cleanUpdates.date = normalizeAttendanceDate(cleanUpdates.date);
+      }
+
       const updatePayload = {
-        ...updates,
-        markedAt: updates.markedAt || new Date().toISOString(),
+        ...cleanUpdates,
+        revision: (existingRecord.revision || 1) + 1,
+        markedAt: cleanUpdates.markedAt || new Date().toISOString(),
       };
+
+      const nextPermissions =
+        Array.isArray(existingRecord.$permissions) && existingRecord.$permissions.length > 0
+          ? undefined
+          : PermissionPolicy.attendance(teamId, existingRecord.userId);
 
       const result = await tablesDB.updateRow({
         databaseId: DB_ID,
         tableId: NEW_ATTENDANCE_COL_ID,
         rowId: documentId,
-        data: updatePayload
+        data: updatePayload,
+        permissions: nextPermissions,
       });
 
-      if (existingRecord) {
-        try {
-          await bulkUpdateMonthlyAttendanceStats(tablesDB, existingRecord.batchId, String(existingRecord.date).substring(0, 7), [existingRecord.userId], null, logger);
-        } catch (err) {
-          logger(`Failed to update monthlyAttendanceStats on updateAttendance: ${err.message}`);
+      const oldYm = String(existingRecord.date || '').substring(0, 7);
+      const newYm = String(result.date || existingRecord.date || '').substring(0, 7);
+      try {
+        await bulkUpdateMonthlyAttendanceStats(tablesDB, existingRecord.batchId, oldYm, [existingRecord.userId], null, logger);
+        if (newYm && newYm !== oldYm) {
+          await bulkUpdateMonthlyAttendanceStats(tablesDB, existingRecord.batchId, newYm, [existingRecord.userId], null, logger);
         }
+      } catch (err) {
+        logger(`Failed to update monthlyAttendanceStats on updateAttendance: ${err.message}`);
       }
 
       return result;
     }
     case 'verifyAttendanceRequests': {
       const t0 = Date.now();
+      caller.requireAuthenticated();
       const { requests, teacherId, batchId } = req.bodyJson;
       if (!Array.isArray(requests) || requests.length === 0) {
         return { success: true, count: 0, message: 'No requests provided' };
+      }
+
+      const { batchDoc } = batchId ? await getBatchContext(tablesDB, DB_ID, batchId) : { batchDoc: null };
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can verify attendance requests');
       }
 
       logger(`[verifyAttendanceRequests] Processing ${requests.length} requests by teacher=${teacherId}...`);
@@ -667,6 +1074,7 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
       };
     }
     case 'deleteAttendance': {
+      caller.requireAuthenticated();
       const { documentId } = req.bodyJson;
       if (!documentId) {
         throw new Error('Missing documentId for deleteAttendance');
@@ -677,6 +1085,19 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
         tableId: NEW_ATTENDANCE_COL_ID,
         rowId: documentId
       }).catch(() => null);
+
+      if (existingRecord) {
+        const { batchDoc } = await getBatchContext(tablesDB, DB_ID, existingRecord.batchId);
+        const callerIsStaff = await caller.isStaff(batchDoc);
+        const isSelfPending =
+          existingRecord.userId === caller.callerId &&
+          existingRecord.verificationStatus === 'PENDING';
+        if (!callerIsStaff && !isSelfPending) {
+          throw new Error('Unauthorized to delete this attendance record');
+        }
+      } else if (!(await caller.isStaff(null))) {
+        throw new Error('Unauthorized to delete attendance record');
+      }
 
       await tablesDB.deleteRow({
         databaseId: DB_ID,
@@ -730,56 +1151,76 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
     }
     case 'addHoliday': {
       const t0 = Date.now();
-      const { batchId, date, holidayText } = req.bodyJson;
-      if (!batchId || !date) {
+      caller.requireAuthenticated();
+      const { batchId: rawBatchId, date: rawDate, holidayText } = req.bodyJson;
+      const batchId = String(rawBatchId || '').trim();
+      if (!batchId || !rawDate) {
         throw new Error('Missing batchId or date for addHoliday');
       }
 
-      const HOLIDAY_DAYS_COL_ID = process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
-      const formattedDate = String(date).substring(0, 10);
+      const formattedDate = normalizeAttendanceDate(rawDate);
+      const { batchDoc } = await getBatchContext(tablesDB, DB_ID, batchId);
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can add holidays');
+      }
 
-      // 1. Create or update holiday document
+      const findHolidayRow = async () => {
+        const res = await tablesDB.listRows({
+          databaseId: DB_ID,
+          tableId: HOLIDAY_DAYS_COLLECTION_ID,
+          queries: [Query.equal('batchId', batchId), Query.equal('date', formattedDate), Query.limit(1)],
+        });
+        const rows = res?.rows || res?.documents || [];
+        return rows[0] || null;
+      };
+
+      // 1. Create or update holiday document idempotently (handles unique constraint 409 race)
       let holidayDoc;
       try {
-        const existing = await tablesDB.listRows({
-          databaseId: DB_ID,
-          tableId: HOLIDAY_DAYS_COL_ID,
-          queries: [Query.equal('batchId', batchId), Query.equal('date', formattedDate), Query.limit(1)]
-        });
-        const rows = existing.rows || existing.documents || [];
-        if (rows.length > 0) {
+        const existingHoliday = await findHolidayRow();
+        if (existingHoliday) {
           holidayDoc = await tablesDB.updateRow({
             databaseId: DB_ID,
-            tableId: HOLIDAY_DAYS_COL_ID,
-            rowId: rows[0].$id,
+            tableId: HOLIDAY_DAYS_COLLECTION_ID,
+            rowId: existingHoliday.$id,
             data: { holidayText: holidayText || 'Holiday' }
           });
         } else {
-          holidayDoc = await tablesDB.createRow({
-            databaseId: DB_ID,
-            tableId: HOLIDAY_DAYS_COL_ID,
-            rowId: ID.unique(),
-            data: {
-              batchId,
-              date: formattedDate,
-              holidayText: holidayText || 'Holiday',
-            }
-          });
+          try {
+            holidayDoc = await tablesDB.createRow({
+              databaseId: DB_ID,
+              tableId: HOLIDAY_DAYS_COLLECTION_ID,
+              rowId: ID.unique(),
+              data: {
+                batchId,
+                date: formattedDate,
+                holidayText: holidayText || 'Holiday',
+              }
+            });
+          } catch (createErr) {
+            if (!isDuplicateConflictError(createErr)) throw createErr;
+            const conflictHoliday = await findHolidayRow();
+            if (!conflictHoliday) throw createErr;
+            holidayDoc = await tablesDB.updateRow({
+              databaseId: DB_ID,
+              tableId: HOLIDAY_DAYS_COLLECTION_ID,
+              rowId: conflictHoliday.$id,
+              data: { holidayText: holidayText || 'Holiday' }
+            });
+          }
         }
       } catch (err) {
         logger(`Error in addHoliday document write: ${err.message}`);
         throw err;
       }
 
-      // 2. Fetch any existing daily attendance records for this batch and date
+      // 2. Fetch any existing daily attendance records for this batch and date (paginated)
       try {
-        const existingDocsRes = await tablesDB.listRows({
-          databaseId: DB_ID,
-          tableId: NEW_ATTENDANCE_COL_ID,
-          queries: [Query.equal('batchId', batchId), Query.equal('date', formattedDate), Query.limit(500)]
-        }).catch(() => ({ rows: [], documents: [] }));
+        const docsList = await fetchAllTableRows(tablesDB, DB_ID, NEW_ATTENDANCE_COL_ID, [
+          Query.equal('batchId', batchId),
+          Query.equal('date', formattedDate),
+        ]).catch(() => []);
 
-        const docsList = existingDocsRes.rows || existingDocsRes.documents || [];
         if (docsList.length > 0) {
           // Decrement monthly stats for students who had attendance marked on this now-holiday date
           const yearMonth = formattedDate.substring(0, 7);
@@ -810,22 +1251,27 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
     }
     case 'clearDayAttendance': {
       const t0 = Date.now();
-      const { batchId, date } = req.bodyJson;
-      if (!batchId || !date) {
+      caller.requireAuthenticated();
+      const { batchId: rawBatchId, date: rawDate } = req.bodyJson;
+      const batchId = String(rawBatchId || '').trim();
+      if (!batchId || !rawDate) {
         throw new Error('Missing batchId or date for clearDayAttendance');
       }
 
-      const formattedDate = String(date).substring(0, 10);
+      const formattedDate = normalizeAttendanceDate(rawDate);
+      const { batchDoc } = await getBatchContext(tablesDB, DB_ID, batchId);
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can clear day attendance');
+      }
+
       logger(`[clearDayAttendance] START batch=${batchId}, date=${formattedDate}`);
 
       try {
-        const existingDocsRes = await tablesDB.listRows({
-          databaseId: DB_ID,
-          tableId: NEW_ATTENDANCE_COL_ID,
-          queries: [Query.equal('batchId', batchId), Query.equal('date', formattedDate), Query.limit(500)]
-        }).catch(() => ({ rows: [], documents: [] }));
+        const docsList = await fetchAllTableRows(tablesDB, DB_ID, NEW_ATTENDANCE_COL_ID, [
+          Query.equal('batchId', batchId),
+          Query.equal('date', formattedDate),
+        ]).catch(() => []);
 
-        const docsList = existingDocsRes.rows || existingDocsRes.documents || [];
         if (docsList.length > 0) {
           // Decrement monthly stats for students who had attendance marked on this date
           const yearMonth = formattedDate.substring(0, 7);
@@ -858,29 +1304,43 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
     }
     case 'removeHoliday': {
       const t0 = Date.now();
-      const { holidayId, batchId, date } = req.bodyJson;
-      if (!holidayId && (!batchId || !date)) {
+      caller.requireAuthenticated();
+      const { holidayId, batchId: rawBatchId, date: rawDate } = req.bodyJson;
+      const batchId = rawBatchId ? String(rawBatchId).trim() : null;
+      if (!holidayId && (!batchId || !rawDate)) {
         throw new Error('Missing holidayId or (batchId and date) for removeHoliday');
       }
 
-      const HOLIDAY_DAYS_COL_ID = process.env.HOLIDAY_DAYS_COLLECTION_ID || 'holidayDays';
-      const formattedDate = date ? String(date).substring(0, 10) : null;
+      const formattedDate = rawDate ? normalizeAttendanceDate(rawDate) : null;
+      let resolvedBatchId = batchId;
+      if (!resolvedBatchId && holidayId) {
+        const holidayRow = await tablesDB.getRow({
+          databaseId: DB_ID,
+          tableId: HOLIDAY_DAYS_COLLECTION_ID,
+          rowId: holidayId,
+        }).catch(() => null);
+        resolvedBatchId = holidayRow?.batchId || null;
+      }
+      const { batchDoc } = resolvedBatchId ? await getBatchContext(tablesDB, DB_ID, resolvedBatchId) : { batchDoc: null };
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can remove holidays');
+      }
 
       // Delete holiday document(s) - fast execution without heavy recalculations
       try {
         if (holidayId) {
           await tablesDB.deleteRow({
             databaseId: DB_ID,
-            tableId: HOLIDAY_DAYS_COL_ID,
+            tableId: HOLIDAY_DAYS_COLLECTION_ID,
             rowId: holidayId
           }).catch(() => null);
         }
-        if (batchId && formattedDate) {
+        if (resolvedBatchId && formattedDate) {
           await deleteTableRows(
             tablesDB,
             DB_ID,
-            HOLIDAY_DAYS_COL_ID,
-            [Query.equal('batchId', batchId), Query.equal('date', formattedDate)],
+            HOLIDAY_DAYS_COLLECTION_ID,
+            [Query.equal('batchId', resolvedBatchId), Query.equal('date', formattedDate)],
             [],
             logger
           );
@@ -889,21 +1349,31 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
         logger(`Could not delete holiday document: ${err.message}`);
       }
 
-      return { success: true, holidayId, batchId, date: formattedDate, durationMs: Date.now() - t0 };
+      return { success: true, holidayId, batchId: resolvedBatchId, date: formattedDate, durationMs: Date.now() - t0 };
     }
     case 'recalculateMonthlyStats': {
+      caller.requireAuthenticated();
       const { batchId, yearMonth } = req.bodyJson;
       if (!batchId || !yearMonth) {
         throw new Error('Missing batchId or yearMonth for recalculateMonthlyStats');
+      }
+      const { batchDoc } = await getBatchContext(tablesDB, DB_ID, batchId);
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can recalculate monthly stats');
       }
 
       await bulkUpdateMonthlyAttendanceStats(tablesDB, batchId, yearMonth, null, null, logger);
       return { success: true, batchId, yearMonth };
     }
     case 'verifyBatchMonthlyStats': {
+      caller.requireAuthenticated();
       const { batchId, yearMonth } = req.bodyJson;
       if (!batchId || !yearMonth) {
         throw new Error('Missing batchId or yearMonth for verifyBatchMonthlyStats');
+      }
+      const { batchDoc } = await getBatchContext(tablesDB, DB_ID, batchId);
+      if (!(await caller.isStaff(batchDoc))) {
+        throw new Error('Only teachers or admins can verify monthly stats');
       }
 
       return await verifyBatchMonthlyStatsHelper(tablesDB, batchId, yearMonth);

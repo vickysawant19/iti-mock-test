@@ -484,9 +484,9 @@ const Navbar = ({ isNavOpen, setIsNavOpen }) => {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             {/* Relative wrapper so the online dot can be absolutely positioned */}
-            <Button variant="ghost" size="icon" className="rounded-full hover:bg-pink-50 dark:hover:bg-pink-950/30 transition-all ring-2 ring-transparent hover:ring-pink-200 dark:hover:ring-pink-900/50">
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full hover:bg-pink-50 dark:hover:bg-pink-950/30 transition-all ring-2 ring-transparent hover:ring-pink-200 dark:hover:ring-pink-900/50">
               <div className="relative">
-                <Avatar className="h-9 w-9">
+                <Avatar className="h-7 w-7 sm:h-8 sm:w-8">
                   <AvatarImage src={fixProfileImage(profile?.profileImage)} />
                   <AvatarFallback className="bg-gradient-to-tr from-pink-600 to-purple-600 text-white font-medium text-xs">
                     {profile?.userName?.charAt(0) || "U"}
@@ -558,10 +558,10 @@ const Navbar = ({ isNavOpen, setIsNavOpen }) => {
 
     return (
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" asChild disabled={isLoading} className="text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400">
+        <Button variant="ghost" size="sm" asChild disabled={isLoading} className="h-7 sm:h-8 px-2.5 text-xs text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400">
           <NavLink to="/login">Login</NavLink>
         </Button>
-        <Button size="sm" asChild disabled={isLoading} className="bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white rounded-xl font-semibold shadow-sm transition-all">
+        <Button size="sm" asChild disabled={isLoading} className="h-7 sm:h-8 px-3 text-xs bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white rounded-xl font-semibold shadow-sm transition-all">
           <NavLink to="/signup">SignUp</NavLink>
         </Button>
       </div>
@@ -570,20 +570,20 @@ const Navbar = ({ isNavOpen, setIsNavOpen }) => {
 
   return (
     <nav aria-label="Primary navigation" className="sticky top-0 z-40 w-full border-b border-slate-200/70 bg-white/90 shadow-sm backdrop-blur-xl transition-colors duration-300 motion-reduce:transition-none dark:border-slate-800/80 dark:bg-slate-950/85">
-      <div className="flex h-16 items-center justify-between px-4 md:px-6 relative">
+      <div className="flex h-12 items-center justify-between px-3 md:px-5 relative">
         <div className="flex items-center gap-3 md:gap-5">
           {/* Mobile Menu Trigger */}
           <Sheet open={isNavOpen} onOpenChange={setIsNavOpen}>
             <SheetTrigger asChild className="md:hidden">
-              <Button variant="ghost" size="icon" className="mr-1 rounded-xl transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">
-                <Menu className="h-5 w-5 text-slate-700 dark:text-slate-300" />
+              <Button variant="ghost" size="icon" className="mr-0.5 h-8 w-8 rounded-xl transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">
+                <Menu className="h-[18px] w-[18px] text-slate-700 dark:text-slate-300" />
                 <span className="sr-only">Toggle menu</span>
               </Button>
             </SheetTrigger>
 
             {/* Desktop Menu Trigger - Gmail style always visible sidebar button */}
             <SheetTrigger asChild className="hidden md:flex">
-              <Button variant="ghost" size="icon" className="hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors rounded-xl h-9 w-9 data-[state=open]:bg-slate-100 dark:data-[state=open]:bg-slate-800">
+              <Button variant="ghost" size="icon" className="hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors rounded-xl h-8 w-8 data-[state=open]:bg-slate-100 dark:data-[state=open]:bg-slate-800">
                 <Menu className="h-[18px] w-[18px] text-slate-700 dark:text-slate-300" />
               </Button>
             </SheetTrigger>
@@ -600,7 +600,7 @@ const Navbar = ({ isNavOpen, setIsNavOpen }) => {
 
           {/* Logo and App Title */}
           <NavLink to="/" className="flex items-center gap-2 sm:gap-3 ml-0.5 md:ml-0 group transition-all duration-200 hover:opacity-90 min-w-0">
-            <img src={logo} alt="ITI" className="h-[42px] w-[42px] sm:h-[52px] sm:w-[52px] object-contain transform group-hover:scale-105 transition-transform duration-200 shrink-0" />
+            <img src={logo} alt="ITI" className="h-8 w-8 sm:h-9 sm:w-9 object-contain transform group-hover:scale-105 transition-transform duration-200 shrink-0" />
             {isLoading ? (
               <Skeleton className="h-5 w-24 sm:w-32 rounded-md" />
             ) : (
@@ -613,7 +613,7 @@ const Navbar = ({ isNavOpen, setIsNavOpen }) => {
 
         <div className="flex items-center gap-2 md:gap-3">
           {/* Theme Toggle Button */}
-          <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors h-9 w-9 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+          <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors h-8 w-8 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
             {theme === "dark" ? (
               <Sun className="h-4 w-4" />
             ) : (
@@ -629,12 +629,12 @@ const Navbar = ({ isNavOpen, setIsNavOpen }) => {
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsNotifOpen((o) => !o)}
-                className="relative rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors h-9 w-9 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                className="relative rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors h-8 w-8 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
                 {notifCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-gradient-to-r from-red-500 to-pink-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center leading-none animate-in zoom-in-75 duration-200 shadow-sm border border-white dark:border-slate-900">
+                  <span className="absolute top-0.5 right-0.5 min-w-[15px] h-[15px] px-1 bg-gradient-to-r from-red-500 to-pink-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center leading-none animate-in zoom-in-75 duration-200 shadow-sm border border-white dark:border-slate-900">
                     {notifCount > 9 ? "9+" : notifCount}
                   </span>
                 )}

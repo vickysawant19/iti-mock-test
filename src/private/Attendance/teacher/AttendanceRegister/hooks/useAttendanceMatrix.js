@@ -1,5 +1,29 @@
 import { useMemo } from "react";
 
+const STATUS_CATEGORY_MAP = Object.freeze({
+  present: "present",
+  p: "present",
+  absent: "absent",
+  a: "absent",
+  casual: "casual",
+  cl: "casual",
+  leave: "casual",
+  sick: "sick",
+  sl: "sick",
+  special: "special",
+  spl: "special",
+  on_duty: "on_duty",
+  od: "on_duty",
+  half_day: "half_day",
+  halfday: "half_day",
+  hd: "half_day",
+  late: "late",
+  l: "late",
+});
+
+export const classifyAttendanceStatus = (statusRaw) =>
+  STATUS_CATEGORY_MAP[String(statusRaw || "").trim().toLowerCase()] || null;
+
 /**
  * ═════════════════════════════════════════════════════════════════════════════
  * useAttendanceMatrix Hook
@@ -10,7 +34,8 @@ import { useMemo } from "react";
  * Features:
  * - Pre-formats daily attendance status, holiday flags, and pre-enrollment ('X') flags
  * - Pre-computes per-student monthly statistics (work days, presents, absents, leaves breakdown, %)
- * - Pre-computes daily column totals for footer summary (presents, absents, total marked)
+ * - Pre-computes daily column totals for footer summary (P, A, CL, SL, SPL, OD, HD, L, total marked)
+ * - Pre-computes Previous Month & Monthly Summary group column totals across students
  * - Identifies teacher vs non-teacher rows
  * - Detects presence of campus holidays in the selected month
  */
@@ -22,6 +47,7 @@ export const useAttendanceMatrix = ({
   attendanceMap = new Map(),
   rawAttendanceMap = new Map(),
   calculatePreviousMonthsData = new Map(),
+  currentMonthlyStatsMap = new Map(),
   formatDate,
 }) => {
   const sy = selectedMonth ? selectedMonth.getFullYear() : new Date().getFullYear();
@@ -91,14 +117,13 @@ export const useAttendanceMatrix = ({
           // Skip unverified pending requests from monthly calculations
           if (rawRecord?.verificationStatus !== "PENDING") {
             currentMonthWorkingDays++;
-            const s = String(statusRaw || "").toLowerCase();
-            if (s === "present" || s === "p") rawPresentDays++;
-            else if (s === "absent" || s === "a") currentMonthAbsentDays++;
-            else if (["casual", "cl"].includes(s)) currentMonthCasualLeaves++;
-            else if (["sick", "sl"].includes(s)) currentMonthSickLeaves++;
-            else if (["special", "spl"].includes(s)) currentMonthSpecialLeaves++;
-            else if (["on_duty", "od"].includes(s)) currentMonthOnDutyLeaves++;
-            else if (s === "leave") currentMonthCasualLeaves++;
+            const cat = classifyAttendanceStatus(statusRaw);
+            if (cat === "present") rawPresentDays++;
+            else if (cat === "absent") currentMonthAbsentDays++;
+            else if (cat === "casual") currentMonthCasualLeaves++;
+            else if (cat === "sick") currentMonthSickLeaves++;
+            else if (cat === "special") currentMonthSpecialLeaves++;
+            else if (cat === "on_duty") currentMonthOnDutyLeaves++;
           }
         }
 
@@ -138,7 +163,12 @@ export const useAttendanceMatrix = ({
       const prevMonthOnDuty = prevMonthData.onDutyLeaves ?? prevMonthData.leaveBreakdown?.ON_DUTY ?? prevMonthData.onDutyDays ?? 0;
       const prevMonthLeaveTotal = prevMonthCasual + prevMonthSick + prevMonthSpecial + prevMonthOnDuty;
       const prevMonthTotalPresent = prevMonthData.totalPresent !== undefined ? prevMonthData.totalPresent : (prevMonthData.presentDays || 0);
-      const prevMonthRawPresent = prevMonthData.presentDays !== undefined && prevMonthData.totalPresent !== undefined ? prevMonthData.presentDays : Math.max(0, prevMonthTotalPresent - prevMonthLeaveTotal);
+      const prevMonthRawPresent =
+        prevMonthData.rawPresentDays !== undefined
+          ? prevMonthData.rawPresentDays
+          : prevMonthData.presentDays !== undefined && prevMonthData.totalPresent !== undefined
+          ? prevMonthData.presentDays
+          : Math.max(0, prevMonthTotalPresent - prevMonthLeaveTotal);
       const prevMonthAbsentDays = prevMonthData.absentDays || 0;
       const prevMonthPercentage = prevMonthData.percentage !== undefined ? prevMonthData.percentage : (
         prevMonthWorkingDays > 0
@@ -209,36 +239,101 @@ export const useAttendanceMatrix = ({
     const totalsMap = new Map();
 
     monthDates.forEach((date, dateIdx) => {
-      let presentCount = 0;
-      let absentCount = 0;
-      let totalMarkedCount = 0;
+      const counts = {
+        presentCount: 0,
+        absentCount: 0,
+        casualCount: 0,
+        sickCount: 0,
+        specialCount: 0,
+        onDutyCount: 0,
+        halfDayCount: 0,
+        lateCount: 0,
+        totalMarkedCount: 0,
+      };
 
       studentRows.forEach((row) => {
         const day = row.days[dateIdx];
         if (!day || day.isHoliday || day.isNotEnrolled) return;
         if (day.rawRecord?.verificationStatus === "PENDING") return;
 
-        const s = String(day.status || "").toLowerCase();
-        if (s === "present" || s === "p") {
-          presentCount++;
-          totalMarkedCount++;
-        } else if (s === "absent" || s === "a") {
-          absentCount++;
-          totalMarkedCount++;
-        } else if (["casual", "cl", "sick", "sl", "special", "spl", "on_duty", "od", "half_day", "hd", "late", "l", "leave"].includes(s)) {
-          totalMarkedCount++;
-        }
+        const cat = classifyAttendanceStatus(day.status);
+        if (!cat) return;
+
+        counts.totalMarkedCount++;
+        if (cat === "present") counts.presentCount++;
+        else if (cat === "absent") counts.absentCount++;
+        else if (cat === "casual") counts.casualCount++;
+        else if (cat === "sick") counts.sickCount++;
+        else if (cat === "special") counts.specialCount++;
+        else if (cat === "on_duty") counts.onDutyCount++;
+        else if (cat === "half_day") counts.halfDayCount++;
+        else if (cat === "late") counts.lateCount++;
       });
 
-      totalsMap.set(date, {
-        presentCount,
-        absentCount,
-        totalMarkedCount,
-      });
+      totalsMap.set(date, counts);
     });
 
     return totalsMap;
   }, [studentRows, monthDates]);
+
+  /**
+   * 5. Pre-compute totals across students for Previous Month Stats & Monthly Summary columns
+   */
+  const groupColumnTotals = useMemo(() => {
+    const prev = {
+      workingDays: 0,
+      rawPresentDays: 0,
+      absentDays: 0,
+      casualLeaves: 0,
+      sickLeaves: 0,
+      specialLeaves: 0,
+      onDutyLeaves: 0,
+      percentage: 0,
+    };
+    const summary = {
+      workingDays: 0,
+      rawPresentDays: 0,
+      absentDays: 0,
+      casualLeaves: 0,
+      sickLeaves: 0,
+      specialLeaves: 0,
+      onDutyLeaves: 0,
+      percentage: 0,
+    };
+
+    if (!studentRows || studentRows.length === 0) {
+      return { prev, summary };
+    }
+
+    studentRows.forEach(({ student, stats }) => {
+      prev.workingDays += stats.prevMonthWorkingDays || 0;
+      prev.rawPresentDays += stats.prevMonthRawPresent || 0;
+      prev.absentDays += stats.prevMonthAbsentDays || 0;
+      prev.casualLeaves += stats.prevMonthCasual || 0;
+      prev.sickLeaves += stats.prevMonthSick || 0;
+      prev.specialLeaves += stats.prevMonthSpecial || 0;
+      prev.onDutyLeaves += stats.prevMonthOnDuty || 0;
+
+      const preStat = currentMonthlyStatsMap?.get(student.userId);
+      summary.workingDays += preStat?.workingDays !== undefined ? preStat.workingDays : (stats.currentMonthWorkingDays || 0);
+      summary.rawPresentDays += preStat?.presentDays !== undefined ? preStat.presentDays : (stats.rawPresentDays || 0);
+      summary.absentDays += preStat?.absentDays !== undefined ? preStat.absentDays : (stats.currentMonthAbsentDays || 0);
+      summary.casualLeaves += preStat?.casualLeaves !== undefined ? preStat.casualLeaves : (stats.currentMonthCasualLeaves || 0);
+      summary.sickLeaves += preStat?.sickLeaves !== undefined ? preStat.sickLeaves : (stats.currentMonthSickLeaves || 0);
+      summary.specialLeaves += preStat?.specialLeaves !== undefined ? preStat.specialLeaves : (stats.currentMonthSpecialLeaves || 0);
+      summary.onDutyLeaves += preStat?.onDutyLeaves !== undefined ? preStat.onDutyLeaves : (stats.currentMonthOnDutyLeaves || 0);
+    });
+
+    const prevTotalPresent =
+      prev.rawPresentDays + prev.casualLeaves + prev.sickLeaves + prev.specialLeaves + prev.onDutyLeaves;
+    prev.percentage = prev.workingDays > 0 ? ((prevTotalPresent / prev.workingDays) * 100).toFixed(1) : 0;
+
+    const sumTotalPresent =
+      summary.rawPresentDays + summary.casualLeaves + summary.sickLeaves + summary.specialLeaves + summary.onDutyLeaves;
+    summary.percentage = summary.workingDays > 0 ? ((sumTotalPresent / summary.workingDays) * 100).toFixed(1) : 0;
+
+    return { prev, summary };
+  }, [studentRows, currentMonthlyStatsMap]);
 
   return {
     formattedRows,
@@ -247,6 +342,7 @@ export const useAttendanceMatrix = ({
     nonTeacherCount,
     hasAnyHolidaysInMonth,
     dailyColumnTotals,
+    groupColumnTotals,
   };
 };
 

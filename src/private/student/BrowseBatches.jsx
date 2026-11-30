@@ -231,7 +231,7 @@ export default function BrowseBatches() {
       </div>
 
       {!isLoadingRequests && activeRequests.length > 0 && (
-        <div className="sticky top-16 z-30 -mx-1 rounded-2xl border border-indigo-200/80 bg-white/95 px-3 py-2.5 shadow-lg shadow-slate-900/5 backdrop-blur-xl dark:border-indigo-900/70 dark:bg-slate-900/95 sm:mx-0 sm:px-4">
+        <div className="sticky top-12 z-30 -mx-1 rounded-2xl border border-indigo-200/80 bg-white/95 px-3 py-2.5 shadow-lg shadow-slate-900/5 backdrop-blur-xl dark:border-indigo-900/70 dark:bg-slate-900/95 sm:mx-0 sm:px-4">
           <div className="flex items-center justify-between gap-3">
             <button type="button" onClick={scrollToRequests} className="flex min-w-0 items-center gap-2 text-left">
               <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${pendingRequestsCount ? "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300" : "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"}`}>

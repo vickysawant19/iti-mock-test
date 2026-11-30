@@ -307,7 +307,7 @@ ${markdownRow}`;
       </div>
 
       {/* Desktop Filters */}
-      <div className="hidden lg:block sticky top-16 z-30 w-full border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60">
+      <div className="hidden lg:block sticky top-12 z-30 w-full border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60">
         <div className="w-full px-6 py-4">
           <div className="grid grid-cols-3 items-center gap-4">
             <div className="space-y-2">

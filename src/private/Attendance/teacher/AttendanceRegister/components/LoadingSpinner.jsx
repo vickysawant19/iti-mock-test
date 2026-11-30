@@ -4,7 +4,7 @@ import { ClipboardList } from "lucide-react";
 
 const LoadingSpinner = () => {
   return (
-    <div className="flex h-[calc(100dvh-4.5rem)] min-h-0 min-w-0 flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex h-[calc(100dvh-3.25rem)] min-h-0 min-w-0 flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="mx-auto flex h-full min-h-0 min-w-0 w-full max-w-full flex-col">
         {/* Header Skeleton Bar */}
         <div className="relative shrink-0 overflow-hidden bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-700 p-2.5 text-white shadow-xs border-b border-blue-400/30 dark:border-indigo-500/20 dark:from-slate-950 dark:via-indigo-950/90 dark:to-slate-950 sm:p-3">
