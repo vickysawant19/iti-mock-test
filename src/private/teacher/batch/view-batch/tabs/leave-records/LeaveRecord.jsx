@@ -1,40 +1,33 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Printer } from "lucide-react";
 import { useReactToPrint } from "react-to-print";
 import TraineeLeaveRecordPrint from "./TraineeLeaveRecordPrint";
 import { useGetCollegeQuery } from "@/store/api/collegeApi";
 import { useGetTradeQuery } from "@/store/api/tradeApi";
 import { getMonthsArray } from "../../../util/util";
-import { addMonths, differenceInMonths, format } from "date-fns";
 import LoadingState from "../../components/LoadingState";
 import { useSearchParams } from "react-router-dom";
 import { newAttendanceService } from "@/services/attendance/newAttendanceService";
-import { calculateStats } from "@/private/Attendance/CalculateStats";
-import { Query } from "appwrite";
+import holidayService from "@/services/attendance/holidaysService";
 import { normalizeBatchSessions, formatSessionLabel } from "../../../util/batchSessionUtil";
+import { buildStudentLeaveSummary } from "./leaveRecordHelpers";
 
 const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
-  if (!studentProfiles || !studentProfiles.length) {
-    return (
-      <div className="text-center text-gray-500 py-10">
-        No students found in this batch
-      </div>
-    );
-  }
-
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [leaveData, setLeaveData] = useState(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [isFetchingStats, setIsFetchingStats] = useState(false);
+  const [, setIsFetchingStats] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const printRef = useRef(null);
 
   const { data: college, isLoading: collegeDataLoading } = useGetCollegeQuery(
-    batchData.collegeId
+    batchData?.collegeId,
+    { skip: !batchData?.collegeId }
   );
   const { data: trade, isLoading: tradeDataLoading } = useGetTradeQuery(
-    batchData.tradeId
+    batchData?.tradeId,
+    { skip: !batchData?.tradeId }
   );
 
   const handlePrint = useReactToPrint({
@@ -43,162 +36,76 @@ const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
   });
 
   const processStudentData = useMemo(() => {
-    return (student, batch, attendanceRecords = []) => {
+    return (student, batch, attendanceRecords = [], batchHolidays = []) => {
       if (!student || !batch) return null;
 
-      const processAttendanceRecords = () => {
-        const attendanceMap = {};
+      const {
+        attendanceMap,
+        clRecords,
+        slRecords,
+        rawSL,
+        buildSlSpells,
+      } = buildStudentLeaveSummary({
+        attendanceRecords,
+        holidays: batchHolidays,
+        enrollmentDate: student.enrolledAt || student.enrollmentDate || null,
+        isTeacher: Boolean(student.isTeacher),
+      });
 
-        if (attendanceRecords && attendanceRecords.length > 0) {
-          attendanceRecords.forEach((rec) => {
-            try {
-              if (!rec || !rec.date) return;
-              const dateObj = new Date(rec.date);
-              const monthKey = format(dateObj, "MMM yyyy");
+      const sessions = normalizeBatchSessions(batch);
+      const pages = [];
 
-              if (!attendanceMap[monthKey]) {
-                attendanceMap[monthKey] = {
-                  possibleDays: 0,
-                  presentDays: 0,
-                  sickLeave: 0,
-                  casualLeave: 0,
-                };
-              }
+      sessions.forEach((session) => {
+        const sessionMonths = getMonthsArray(
+          session.startDate || batch.start_date,
+          session.endDate || batch.end_date,
+          "MMM yyyy"
+        );
+        const sessionMonthSet = new Set(sessionMonths);
 
-              const dType = rec.dayType || "WORKING";
+        const pageData = {};
+        sessionMonths.forEach((month) => {
+          const raw = attendanceMap[month] || {
+            possibleDays: 0,
+            presentDays: 0,
+            sickLeave: 0,
+            casualLeave: 0,
+          };
+          const possible = Number(raw.possibleDays) || 0;
+          const present = Number(raw.presentDays) || 0;
+          const rawPct = possible > 0 ? (present / possible) * 100 : 0;
+          const percentVal = possible > 0 ? `${Math.min(100, rawPct).toFixed(1)}%` : "0%";
 
-              // Only process WORKING day records for attendance stats
-              if (dType !== "WORKING") return;
-
-              attendanceMap[monthKey].possibleDays += 1;
-
-              const upperStatus = String(rec.attendanceStatus || rec.status || "").toUpperCase();
-              const upperLeave = String(rec.leaveType || "").toUpperCase();
-              const lowerLeave = String(rec.leaveType || "").toLowerCase().replace(/[_\s]/g, "");
-
-              if (upperStatus === "PRESENT") {
-                attendanceMap[monthKey].presentDays += 1;
-              } else if (upperStatus === "LEAVE") {
-                // Leaves count as effective attendance (ITI standard)
-                attendanceMap[monthKey].presentDays += 1;
-                if (["sick", "sl", "medical", "sickleave"].some((t) => lowerLeave.includes(t))) {
-                  attendanceMap[monthKey].sickLeave += 1;
-                } else {
-                  attendanceMap[monthKey].casualLeave += 1;
-                }
-              } else if (upperStatus === "ABSENT") {
-                // Absent days: check if it's a leave-typed absent (some systems mark absent+leaveType)
-                if (upperLeave && (["sick", "sl", "medical", "sickleave"].some((t) => lowerLeave.includes(t)))) {
-                  attendanceMap[monthKey].presentDays += 1;
-                  attendanceMap[monthKey].sickLeave += 1;
-                } else if (upperLeave) {
-                  attendanceMap[monthKey].presentDays += 1;
-                  attendanceMap[monthKey].casualLeave += 1;
-                }
-                // pure absent: not counted in presentDays
-              }
-            } catch (error) {
-              console.error(`Error processing date: ${rec.date}`, error);
-            }
-          });
-        }
-
-        const sessions = normalizeBatchSessions(batch);
-        const pages = [];
-
-        sessions.forEach((session) => {
-          const sessionMonths = getMonthsArray(
-            session.startDate || batch.start_date,
-            session.endDate || batch.end_date,
-            "MMM yyyy"
-          );
-
-          const pageData = {};
-          sessionMonths.forEach((month) => {
-            const raw = attendanceMap[month] || {
-              possibleDays: 0,
-              presentDays: 0,
-              sickLeave: 0,
-              casualLeave: 0,
-            };
-            const possible = Number(raw.possibleDays) || 0;
-            const present = Number(raw.presentDays) || 0;
-            const rawPct = possible > 0 ? (present / possible) * 100 : 0;
-            const percentVal = possible > 0 ? `${Math.min(100, rawPct).toFixed(1)}%` : "0%";
-
-            pageData[month] = {
-              possibleDays: raw.possibleDays || "",
-              presentDays: raw.presentDays || "",
-              sickLeave: raw.sickLeave || "",
-              casualLeave: raw.casualLeave || "",
-              percent: percentVal,
-            };
-          });
-
-          pages.push({
-            sessionId: session.id,
-            sessionName: session.name || session.year,
-            months: sessionMonths,
-            data: pageData,
-            yearRange: formatSessionLabel(session) || `${session.startDate} to ${session.endDate}`,
-          });
+          pageData[month] = {
+            possibleDays: possible > 0 ? possible : "",
+            presentDays: possible > 0 ? present : "",
+            sickLeave: raw.sickLeave || "",
+            casualLeave: raw.casualLeave || "",
+            percent: percentVal,
+          };
         });
 
-        const CL_TYPES = ["casual", "cl", "leave", "general"];
-        const SL_TYPES = ["sick", "sl", "medical", "sickleave", "sick_leave"];
+        // Scope CL and SL records cleanly to the session's months when multi-year
+        const sessionClRecords =
+          sessions.length > 1
+            ? clRecords.filter((rec) => sessionMonthSet.has(rec.monthKey))
+            : clRecords;
+        const sessionSlEntries =
+          sessions.length > 1
+            ? rawSL.filter((rec) => sessionMonthSet.has(rec.monthKey))
+            : rawSL;
+        const sessionSlRecords = buildSlSpells(sessionSlEntries);
 
-        // Collect raw CL and SL records sorted by date
-        const rawCL = [];
-        const rawSL = [];
-
-        attendanceRecords.forEach((rec) => {
-          try {
-            if (!rec || !rec.date) return;
-            const upperStatus = String(rec.attendanceStatus || rec.status || "").toUpperCase();
-            const upperLeave = String(rec.leaveType || "").toLowerCase().replace(/[_\s]/g, "");
-            if (upperStatus !== "LEAVE" && upperStatus !== "ABSENT") return;
-            if (SL_TYPES.some((t) => upperLeave.includes(t))) {
-              rawSL.push(new Date(rec.date));
-            } else {
-              // default to CL for any leave not identified as SL
-              rawCL.push({ date: new Date(rec.date), reason: rec.leaveType || "Casual Leave" });
-            }
-          } catch {}
+        pages.push({
+          sessionId: session.id,
+          sessionName: session.name || session.year,
+          months: sessionMonths,
+          data: pageData,
+          clRecords: sessionClRecords,
+          slRecords: sessionSlRecords,
+          yearRange: formatSessionLabel(session) || `${session.startDate} to ${session.endDate}`,
         });
-
-        // Sort both arrays by date ascending
-        rawCL.sort((a, b) => a.date - b.date);
-        rawSL.sort((a, b) => a - b);
-
-        // Merge consecutive SL dates into spells
-        const slSpells = [];
-        rawSL.forEach((d) => {
-          if (!slSpells.length) { slSpells.push([d]); return; }
-          const lastSpell = slSpells[slSpells.length - 1];
-          const lastDate = lastSpell[lastSpell.length - 1];
-          const diffMs = d - lastDate;
-          const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-          if (diffDays <= 1) { lastSpell.push(d); } // consecutive or same
-          else { slSpells.push([d]); }
-        });
-
-        const fmtDate = (d) => format(d, "dd/MM/yy");
-
-        const clRecords = rawCL.map(({ date, reason }) => ({
-          date: fmtDate(date),
-          reason,
-        }));
-
-        const slRecords = slSpells.map((spell) => ({
-          from: fmtDate(spell[0]),
-          to: fmtDate(spell[spell.length - 1]),
-          days: spell.length,
-        }));
-
-        return { pages, clRecords, slRecords };
-      };
-
-      const { pages, clRecords, slRecords } = processAttendanceRecords();
+      });
 
       const collegeInfo = college ? { collageName: college.collageName } : {};
       const tradeInfo = trade ? { tradeName: trade.name || trade.tradeName } : {};
@@ -231,7 +138,7 @@ const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
     if (selectedStudent) return;
 
     const userIdFromUrl = searchParams.get("userId");
-    if (!userIdFromUrl || !studentProfiles.length || !college || !trade) return;
+    if (!userIdFromUrl || !studentProfiles.length) return;
 
     const foundStudent = studentProfiles.find(
       (student) => student.userId === userIdFromUrl
@@ -259,12 +166,20 @@ const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
 
       setIsFetchingStats(true);
       try {
-        const attendanceRecords = await newAttendanceService.getStudentAttendance(
-          selectedStudent.userId,
-          batchData.$id
-        );
+        const [attendanceRecords, batchHolidays] = await Promise.all([
+          newAttendanceService.getStudentAttendance(
+            selectedStudent.userId,
+            batchData.$id
+          ),
+          holidayService.getBatchHolidays(batchData.$id).catch(() => []),
+        ]);
 
-        const data = processStudentData(selectedStudent, batchData, attendanceRecords);
+        const data = processStudentData(
+          selectedStudent,
+          batchData,
+          attendanceRecords,
+          batchHolidays
+        );
         setLeaveData(data);
       } catch (error) {
         console.error("Error fetching leave stats:", error);
@@ -287,6 +202,14 @@ const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
   };
 
   if (collegeDataLoading || tradeDataLoading) return <LoadingState />;
+
+  if (!studentProfiles || !studentProfiles.length) {
+    return (
+      <div className="text-center text-gray-500 py-10">
+        No students found in this batch
+      </div>
+    );
+  }
 
   return (
     <div className="w-full h-full flex flex-col lg:flex-row gap-6 p-4 sm:p-6 dark:bg-gray-900 bg-gray-50 min-h-screen">

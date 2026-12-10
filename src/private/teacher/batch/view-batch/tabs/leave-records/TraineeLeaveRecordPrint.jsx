@@ -175,8 +175,8 @@ const TraineeLeaveRecordPrint = forwardRef(function TraineeLeaveRecordPrint(
               </thead>
               <tbody>
                 {[
-                  { label: "Possible Days", key: "possibleDays", fmt: (v) => v || "" },
-                  { label: "Present Days",  key: "presentDays",  fmt: (v) => v || "" },
+                  { label: "Possible Days", key: "possibleDays", fmt: (v) => (v === 0 || v ? v : "") },
+                  { label: "Present Days",  key: "presentDays",  fmt: (v) => (v === 0 || v ? v : "") },
                   { label: "Sick Leave",    key: "sickLeave",    fmt: (v) => v ?? "" },
                   { label: "Casual Leave",  key: "casualLeave",  fmt: (v) => v ?? "" },
                 ].map(({ label, key, fmt }, rowIdx) => (
@@ -236,16 +236,22 @@ const TraineeLeaveRecordPrint = forwardRef(function TraineeLeaveRecordPrint(
                   // CL table: 12 slots numbered 12 down to 1, split into two columns of 6
                   const CL_TOTAL = 12;
                   const CL_PER_COL = 6;
-                  const clData = data.clRecords || [];
-                  // left column: Sr 12..7, right column: Sr 6..1
-                  return Array.from({ length: CL_PER_COL }).map((_, rowIdx) => {
-                    const leftSr  = CL_TOTAL - rowIdx;           // 12,11,10,9,8,7
-                    const rightSr = CL_PER_COL - rowIdx;         // 6,5,4,3,2,1
-                    const leftEntry  = clData.find((_, i) => i === (CL_TOTAL - leftSr));   // clData[0..5]
-                    const rightEntry = clData.find((_, i) => i === (CL_PER_COL - rightSr)); // clData[6..11] → re-index
-                    // simpler: left = clData at position (rowIdx), right = clData at position (CL_PER_COL + rowIdx)
-                    const lEntry = clData[rowIdx] || null;
-                    const rEntry = clData[CL_PER_COL + rowIdx] || null;
+                  const clData = pageData.clRecords ?? data.clRecords ?? [];
+                  const totalRows = Math.max(CL_PER_COL, CL_PER_COL + Math.ceil(Math.max(0, clData.length - CL_TOTAL) / 2));
+                  return Array.from({ length: totalRows }).map((_, rowIdx) => {
+                    const isBaseRow = rowIdx < CL_PER_COL;
+                    const leftIdx = isBaseRow
+                      ? rowIdx
+                      : CL_TOTAL + (rowIdx - CL_PER_COL) * 2;
+                    const rightIdx = isBaseRow ? CL_PER_COL + rowIdx : leftIdx + 1;
+                    const leftSr = isBaseRow ? CL_TOTAL - rowIdx : leftIdx + 1;
+                    const rightSr = isBaseRow
+                      ? CL_PER_COL - rowIdx
+                      : rightIdx < clData.length
+                        ? rightIdx + 1
+                        : "";
+                    const lEntry = clData[leftIdx] || null;
+                    const rEntry = clData[rightIdx] || null;
                     return (
                       <tr key={rowIdx} style={{ height: "24px", background: rowIdx % 2 === 0 ? "#f8fafd" : "#ffffff" }}>
                         {/* Left half */}
@@ -281,7 +287,7 @@ const TraineeLeaveRecordPrint = forwardRef(function TraineeLeaveRecordPrint(
               <tbody>
                 {(() => {
                   const SL_ROWS = 4;
-                  const slData = data.slRecords || [];
+                  const slData = pageData.slRecords ?? data.slRecords ?? [];
                   return Array.from({ length: Math.max(SL_ROWS, slData.length) }).map((_, i) => {
                     const spell = slData[i] || null;
                     return (
@@ -292,7 +298,9 @@ const TraineeLeaveRecordPrint = forwardRef(function TraineeLeaveRecordPrint(
                         <td style={{ ...tdStyle, height: "26px", fontWeight: spell ? "700" : "400" }}>
                           {spell ? `${spell.days}d` : ""}
                         </td>
-                        <td style={{ ...tdStyle, height: "26px", textAlign: "left", paddingLeft: "6px" }}></td>
+                        <td style={{ ...tdStyle, height: "26px", textAlign: "left", paddingLeft: "6px", fontSize: "9.5px" }}>
+                          {spell?.reason || ""}
+                        </td>
                         <td style={{ ...tdStyle, height: "26px" }}></td>
                         <td style={{ ...tdStyle, height: "26px" }}></td>
                         <td style={{ ...tdStyle, height: "26px" }}></td>
