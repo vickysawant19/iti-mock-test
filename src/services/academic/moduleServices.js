@@ -1,6 +1,10 @@
 import { Query } from "appwrite";
 import conf from "../../config/config";
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
+import {
+  isAppwriteConflictError,
+  makeDeterministicRowId,
+} from "../../utils/appwriteIdempotency";
 
 export class ModuleServices {
   constructor() {
@@ -92,19 +96,63 @@ export class ModuleServices {
   async createNewModulesData(newModulesData) {
     try {
       const { subjectName, ...cleanData } = newModulesData;
-      const response = await this.database.createRow({
-        databaseId: conf.databaseId,
-        tableId: conf.newModulesDataCollectionId,
-        rowId: "unique()",
-        data: {
-          ...cleanData,
-          evalutionsPoints: (cleanData.evalutionsPoints || []).map((item) =>
-            typeof item === "string" ? item : JSON.stringify(item),
-          ),
-          images: (cleanData.images || []).map((item) => typeof item === "string" ? item : JSON.stringify(item)),
-          topics: (cleanData.topics || []).map((item) => typeof item === "string" ? item : JSON.stringify(item)),
-        },
-      });
+      const rowId =
+        cleanData.tradeId && cleanData.subjectId && cleanData.moduleId
+          ? makeDeterministicRowId(
+              "mod",
+              cleanData.tradeId,
+              cleanData.subjectId,
+              cleanData.moduleId,
+            )
+          : "unique()";
+
+      const formattedPayload = {
+        ...cleanData,
+        evalutionsPoints: (cleanData.evalutionsPoints || []).map((item) =>
+          typeof item === "string" ? item : JSON.stringify(item),
+        ),
+        images: (cleanData.images || []).map((item) => typeof item === "string" ? item : JSON.stringify(item)),
+        topics: (cleanData.topics || []).map((item) => typeof item === "string" ? item : JSON.stringify(item)),
+      };
+
+      let response;
+      try {
+        response = await this.database.createRow({
+          databaseId: conf.databaseId,
+          tableId: conf.newModulesDataCollectionId,
+          rowId,
+          data: formattedPayload,
+        });
+      } catch (createErr) {
+        if (
+          !isAppwriteConflictError(createErr) ||
+          !cleanData.tradeId ||
+          !cleanData.subjectId ||
+          !cleanData.moduleId
+        ) {
+          throw createErr;
+        }
+        const existing = await this.database.listRows({
+          databaseId: conf.databaseId,
+          tableId: conf.newModulesDataCollectionId,
+          queries: [
+            Query.equal("tradeId", cleanData.tradeId),
+            Query.equal("subjectId", cleanData.subjectId),
+            Query.equal("moduleId", cleanData.moduleId),
+            Query.limit(1),
+          ],
+        });
+        const existingRow = existing?.rows?.[0] || existing?.documents?.[0];
+        if (!existingRow?.$id) {
+          const dupErr = new Error("This module already exists for this trade and subject.");
+          dupErr.code = 409;
+          throw dupErr;
+        }
+        return await this.updateNewModulesData({
+          ...newModulesData,
+          $id: existingRow.$id,
+        });
+      }
       return {
         ...response,
         evalutionsPoints: (response.evalutionsPoints || []).map((item) =>

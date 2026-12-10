@@ -2,7 +2,10 @@ import { DatabaseService } from "../core/database.service";
 import conf from "../../config/config";
 import { Query, tablesDb } from "../core/appwriteClient";
 import subjectService from "../academic/subjectService";
-import { ID } from "appwrite";
+import {
+  getOrInitGameStats,
+  upsertBatchGameSettingsIdempotent,
+} from "./gamificationCore";
 
 // Helper to get local date string in YYYY-MM-DD format (respecting user's local timezone / IST)
 function getLocalDateString(date: Date = new Date()): string {
@@ -67,14 +70,44 @@ export class GameService extends DatabaseService {
     tradeId: string
   ): Promise<StudentGameStats> {
     try {
-      const response = await this.listRows<StudentGameStats>([
-        Query.equal("studentId", studentId),
-        Query.equal("batchId", batchId),
-        Query.limit(1),
-      ]);
+      const buildDefaultStats = (): Omit<StudentGameStats, "$id" | "$createdAt" | "$updatedAt"> => ({
+        studentId,
+        batchId,
+        tradeId: tradeId || "unknown",
+        xp: 0,
+        coins: 0,
+        level: 1,
+        wins: 0,
+        losses: 0,
+        accuracy: 0,
+        questionsAttempted: 0,
+        currentStreak: 0,
+        highestStreak: 0,
+        lastQuestionTime: "",
+        lastActive: new Date().toISOString(),
+        dailyWins: 0,
+        dailyLosses: 0,
+        dailyQuestionsAttempted: 0,
+        dailyStatsDate: getLocalDateString(),
+      });
 
-      if (response.total > 0) {
-        let stats = response.rows[0];
+      let stats = await getOrInitGameStats({
+        studentId,
+        batchId,
+        findExisting: async (sid: string, bid: string) => {
+          const response = await this.listRows<StudentGameStats>([
+            Query.equal("studentId", sid),
+            Query.equal("batchId", bid),
+            Query.limit(2),
+          ]);
+          return response.rows?.[0] || null;
+        },
+        createRow: async (rowId: string, data: any) =>
+          this.createRow<StudentGameStats>(data, undefined, rowId),
+        buildNewStats: buildDefaultStats,
+      }) as StudentGameStats;
+
+      if (stats) {
         const now = new Date();
         const todayDate = getLocalDateString(now);
         let needsUpdate = false;
@@ -133,30 +166,7 @@ export class GameService extends DatabaseService {
         }
         return stats;
       }
-
-      // Initialize default stats
-      const newStats: Omit<StudentGameStats, "$id" | "$createdAt" | "$updatedAt"> = {
-        studentId,
-        batchId,
-        tradeId: tradeId || "unknown",
-        xp: 0,
-        coins: 0,
-        level: 1,
-        wins: 0,
-        losses: 0,
-        accuracy: 0,
-        questionsAttempted: 0,
-        currentStreak: 0,
-        highestStreak: 0,
-        lastQuestionTime: "",
-        lastActive: new Date().toISOString(),
-        dailyWins: 0,
-        dailyLosses: 0,
-        dailyQuestionsAttempted: 0,
-        dailyStatsDate: getLocalDateString(),
-      };
-
-      return await this.createRow<StudentGameStats>(newStats, undefined, ID.unique());
+      return buildDefaultStats() as StudentGameStats;
     } catch (error: any) {
       console.error("[GameService] getStudentGameStats failed, using fallback:", error);
       // Fallback in case table doesn't exist yet in Appwrite console
@@ -781,38 +791,34 @@ export class GameService extends DatabaseService {
     }
 
     try {
-      let existingId = "";
-      try {
-        const response = await tablesDb.listRows({
-          databaseId: conf.databaseId,
-          tableId: "batch_game_settings",
-          queries: [Query.equal("batchId", batchId), Query.limit(1)],
-        });
-        if (response.total > 0) {
-          existingId = (response.rows || (response as any).documents)[0].$id;
-        }
-      } catch (err) {
-        console.warn("[GameService] Failed to check existing settings:", err);
-      }
-
-      let result: BatchGameSettings;
-      if (existingId) {
-        const updated = await tablesDb.updateRow({
-          databaseId: conf.databaseId,
-          tableId: "batch_game_settings",
-          rowId: existingId,
-          data: payload,
-        });
-        result = updated as unknown as BatchGameSettings;
-      } else {
-        const created = await tablesDb.createRow({
-          databaseId: conf.databaseId,
-          tableId: "batch_game_settings",
-          rowId: ID.unique(),
-          data: payload,
-        });
-        result = created as unknown as BatchGameSettings;
-      }
+      const result = await upsertBatchGameSettingsIdempotent({
+        batchId,
+        payload,
+        findExistingId: async (bid: string) => {
+          const response = await tablesDb.listRows({
+            databaseId: conf.databaseId,
+            tableId: "batch_game_settings",
+            queries: [Query.equal("batchId", bid), Query.limit(1)],
+          });
+          return response.total > 0
+            ? (response.rows || (response as any).documents)[0].$id
+            : "";
+        },
+        updateRow: async (rowId: string, data: any) =>
+          tablesDb.updateRow({
+            databaseId: conf.databaseId,
+            tableId: "batch_game_settings",
+            rowId,
+            data,
+          }),
+        createRow: async (rowId: string, data: any) =>
+          tablesDb.createRow({
+            databaseId: conf.databaseId,
+            tableId: "batch_game_settings",
+            rowId,
+            data,
+          }),
+      }) as BatchGameSettings;
 
       if (typeof window !== "undefined") {
         localStorage.setItem(cacheKey, JSON.stringify(result));

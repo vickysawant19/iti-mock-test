@@ -20,26 +20,33 @@ export default async function migrateMonthlyStats(tablesDB, maybeTablesDB, log, 
 
   logger('Starting bulk migration of monthly attendance stats...');
 
-  // 0. Clean up any old invalid documents in monthlyAttendanceStats collection
+  // 0. Clean up any old invalid documents in monthlyAttendanceStats collection (paginated)
   try {
-    const existingOldDocs = await tables.listRows({
-      databaseId,
-      tableId: monthlyStatsCollection,
-      queries: [Query.limit(500)]
-    }).catch(() => ({ rows: [], documents: [] }));
+    let totalCleared = 0;
+    while (true) {
+      const existingOldDocs = await tables.listRows({
+        databaseId,
+        tableId: monthlyStatsCollection,
+        queries: [Query.select(['$id']), Query.limit(500)],
+      }).catch(() => ({ rows: [], documents: [] }));
 
-    const rows = existingOldDocs.rows || existingOldDocs.documents || [];
-    if (rows.length > 0) {
-      logger(`Clearing ${rows.length} existing monthly stats records...`);
+      const rows = existingOldDocs.rows || existingOldDocs.documents || [];
+      if (rows.length === 0) break;
+
       await Promise.all(
         rows.map((d) =>
           tables.deleteRow({
             databaseId,
             tableId: monthlyStatsCollection,
-            rowId: d.$id
+            rowId: d.$id,
           }).catch(() => null)
         )
       );
+      totalCleared += rows.length;
+      if (rows.length < 500) break;
+    }
+    if (totalCleared > 0) {
+      logger(`Cleared ${totalCleared} existing monthly stats records.`);
     }
   } catch (e) {
     logger(`Note on clearing existing monthly stats: ${e.message}`);
@@ -169,6 +176,36 @@ export default async function migrateMonthlyStats(tablesDB, maybeTablesDB, log, 
             });
             upsertedCount++;
           } catch (createErr) {
+            const is409 =
+              Number(createErr?.code) === 409 ||
+              /already exists|duplicate|unique/i.test(createErr?.message || '');
+            if (is409 && doc.userId && doc.batchId && doc.yearMonth) {
+              try {
+                const matchRes = await tables.listRows({
+                  databaseId,
+                  tableId: monthlyStatsCollection,
+                  queries: [
+                    Query.equal('userId', doc.userId),
+                    Query.equal('batchId', doc.batchId),
+                    Query.equal('yearMonth', doc.yearMonth),
+                    Query.limit(1),
+                  ],
+                });
+                const matchRows = matchRes.rows || matchRes.documents || [];
+                if (matchRows.length > 0) {
+                  await tables.updateRow({
+                    databaseId,
+                    tableId: monthlyStatsCollection,
+                    rowId: matchRows[0].$id,
+                    data: doc,
+                  });
+                  upsertedCount++;
+                  continue;
+                }
+              } catch (recoverErr) {
+                errLog(`Failed conflict recovery for ${doc.$id}: ${recoverErr.message}`);
+              }
+            }
             errLog(`Failed creating stat document ${doc.$id}: ${createErr.message}`);
           }
         }

@@ -1,5 +1,9 @@
 import { Query } from "appwrite";
 import conf from "../../config/config";
+import {
+  isAppwriteConflictError,
+  makeDeterministicRowId,
+} from "../../utils/appwriteIdempotency";
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
 import { attendanceAnalyticsService } from "./attendanceAnalyticsService";
 import { attendanceTrackingService } from "./attendanceTrackingService";
@@ -1421,6 +1425,62 @@ class NewAttendanceService {
    * Recalculate and upsert monthly pre-aggregated attendance stats for a single (userId, batchId, yearMonth).
    * Document ID in monthlyAttendanceStats: `${userId}_${batchId}_${yearMonth}`
    */
+  /**
+   * Resolves an existing monthlyAttendanceStats row by `(userId, batchId, yearMonth)` so
+   * legacy/random/md5 `$id`s are updated cleanly without colliding on 409 unique indexes.
+   */
+  async _upsertMonthlyStatRow(userId, batchId, yearMonth, payload) {
+    const tableId =
+      conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats";
+    const findExisting = async () => {
+      const res = await this.database.listRows({
+        databaseId: conf.databaseId,
+        tableId,
+        queries: [
+          Query.equal("userId", userId),
+          Query.equal("batchId", batchId),
+          Query.equal("yearMonth", yearMonth),
+          Query.limit(1),
+        ],
+      });
+      return res?.rows?.[0] || res?.documents?.[0] || null;
+    };
+
+    const existing = await findExisting();
+    if (existing?.$id) {
+      return await this.database.updateRow({
+        databaseId: conf.databaseId,
+        tableId,
+        rowId: existing.$id,
+        data: payload,
+      });
+    }
+
+    const rowId = makeDeterministicRowId("ms", userId, batchId, yearMonth);
+    try {
+      return await this.database.createRow({
+        databaseId: conf.databaseId,
+        tableId,
+        rowId,
+        data: payload,
+      });
+    } catch (err) {
+      if (!isAppwriteConflictError(err)) {
+        throw err;
+      }
+      const raced = await findExisting();
+      if (raced?.$id) {
+        return await this.database.updateRow({
+          databaseId: conf.databaseId,
+          tableId,
+          rowId: raced.$id,
+          data: payload,
+        });
+      }
+      throw err;
+    }
+  }
+
   async syncMonthlyAttendanceStats(
     userId,
     batchId,
@@ -1429,7 +1489,6 @@ class NewAttendanceService {
   ) {
     if (!userId || !batchId || !dateStr) return null;
     const yearMonth = String(dateStr).substring(0, 7); // "YYYY-MM"
-    const docId = `${userId}_${batchId}_${yearMonth}`;
 
     try {
       let enrollDate = enrollmentDate;
@@ -1558,23 +1617,7 @@ class NewAttendanceService {
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        return await this.database.updateRow({
-          databaseId: conf.databaseId,
-          tableId:
-            conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
-          rowId: docId,
-          data: payload,
-        });
-      } catch (err) {
-        return await this.database.createRow({
-          databaseId: conf.databaseId,
-          tableId:
-            conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
-          rowId: docId,
-          data: payload,
-        });
-      }
+      return await this._upsertMonthlyStatRow(userId, batchId, yearMonth, payload);
     } catch (error) {
       console.error(
         "[newAttendanceService] Failed to sync monthly attendance stats:",
@@ -1861,7 +1904,6 @@ class NewAttendanceService {
 
       for (const [key, rows] of userMonthGroupMap.entries()) {
         const [userId, yearMonth] = key.split("_");
-        const docId = `${userId}_${batchId}_${yearMonth}`;
 
         let presentDays = 0,
           absentDays = 0,
@@ -1922,25 +1964,7 @@ class NewAttendanceService {
           updatedAt: new Date().toISOString(),
         };
 
-        try {
-          await this.database.updateRow({
-            databaseId: conf.databaseId,
-            tableId:
-              conf.monthlyAttendanceStatsCollectionId ||
-              "monthlyAttendanceStats",
-            rowId: docId,
-            data: payload,
-          });
-        } catch (err) {
-          await this.database.createRow({
-            databaseId: conf.databaseId,
-            tableId:
-              conf.monthlyAttendanceStatsCollectionId ||
-              "monthlyAttendanceStats",
-            rowId: docId,
-            data: payload,
-          });
-        }
+        await this._upsertMonthlyStatRow(userId, batchId, yearMonth, payload);
       }
 
       console.log(
@@ -2095,30 +2119,17 @@ class NewAttendanceService {
         };
 
         try {
-          await this.database.updateRow({
-            databaseId: conf.databaseId,
-            tableId:
-              conf.monthlyAttendanceStatsCollectionId ||
-              "monthlyAttendanceStats",
-            rowId: group.docId,
-            data: payload,
-          });
-        } catch (e) {
-          try {
-            await this.database.createRow({
-              databaseId: conf.databaseId,
-              tableId:
-                conf.monthlyAttendanceStatsCollectionId ||
-                "monthlyAttendanceStats",
-              rowId: group.docId,
-              data: payload,
-            });
-          } catch (err) {
-            console.error(
-              `Error saving monthly stats for ${group.docId}:`,
-              err,
-            );
-          }
+          await this._upsertMonthlyStatRow(
+            group.userId,
+            group.batchId,
+            group.yearMonth,
+            payload,
+          );
+        } catch (err) {
+          console.error(
+            `Error saving monthly stats for ${group.docId}:`,
+            err,
+          );
         }
 
         processed++;

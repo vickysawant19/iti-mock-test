@@ -2,6 +2,10 @@ import { Query } from "appwrite";
 import conf from "../../config/config";
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
 import { newAttendanceService } from "../attendance/newAttendanceService";
+import {
+  isAppwriteConflictError,
+  makeDeterministicRowId,
+} from "../../utils/appwriteIdempotency";
 
 export class BatchStudentService {
   constructor() {
@@ -60,36 +64,53 @@ export class BatchStudentService {
 
     const { enrollmentDate, status = "active", approvedBy = null, remarks = null, rollNumber = null, registerId = null } = details;
 
-    try {
+    const findExistingMembership = async () => {
       const existing = await this.database.listRows({
         databaseId: conf.databaseId,
         tableId: conf.batchStudentsCollectionId,
         queries: [
           Query.equal("batchId", batchId),
           Query.equal("studentId", studentId),
+          Query.limit(1),
         ],
       });
+      return existing.rows?.[0] || existing.documents?.[0] || null;
+    };
 
-      if (existing.total > 0) {
-        return (existing.rows || existing.documents)[0];
+    try {
+      const existingMember = await findExistingMembership();
+      if (existingMember) {
+        return existingMember;
       }
 
-      return await this.database.createRow({
-        databaseId: conf.databaseId,
-        tableId: conf.batchStudentsCollectionId,
-        rowId: "unique()",
-        data: {
-          batchId,
-          studentId,
-          joinedAt: new Date().toISOString(),
-          enrollmentDate: enrollmentDate || new Date().toISOString(),
-          status,
-          approvedBy,
-          remarks,
-          rollNumber,
-          registerId,
-        },
-      });
+      const rowId = makeDeterministicRowId("bs", batchId, studentId);
+      try {
+        return await this.database.createRow({
+          databaseId: conf.databaseId,
+          tableId: conf.batchStudentsCollectionId,
+          rowId,
+          data: {
+            batchId,
+            studentId,
+            joinedAt: new Date().toISOString(),
+            enrollmentDate: enrollmentDate || new Date().toISOString(),
+            status,
+            approvedBy,
+            remarks,
+            rollNumber,
+            registerId,
+          },
+        });
+      } catch (createError) {
+        if (!isAppwriteConflictError(createError)) {
+          throw createError;
+        }
+        const racedMember = await findExistingMembership();
+        if (racedMember) {
+          return racedMember;
+        }
+        throw createError;
+      }
     } catch (error) {
       console.error("Appwrite error: addStudent:", error);
       throw new Error(`Error: ${error.message}`);

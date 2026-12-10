@@ -20,14 +20,18 @@ export class BatchMemberRepository {
       registerId = null,
     } = details;
 
+    const { isUniqueConflictError, makeDeterministicHashId } = await import('../idempotencyUtils.js');
+
     // Check for existing membership record
     const existing = await this.listMembers([
       Query.equal('batchId', batchId),
       Query.equal('studentId', userId),
+      Query.limit(2),
     ]);
 
-    if (existing.total > 0) {
-      const doc = existing.rows[0];
+    const existingRows = existing.rows || existing.documents || [];
+    if (existingRows.length > 0) {
+      const doc = existingRows[0];
       return await this.updateMember(doc.$id, {
         status: 'active',
         role,
@@ -35,24 +39,48 @@ export class BatchMemberRepository {
       }, permissions);
     }
 
-    return await withRetry(() =>
-      this.tablesDB.createRow({
-        databaseId: this.databaseId,
-        tableId: this.collectionId,
-        rowId: ID.unique(),
-        data: {
-          batchId,
-          studentId: userId,
-          joinedAt: new Date().toISOString(),
-          enrollmentDate,
-          status,
-          remarks,
-          rollNumber,
-          registerId,
-        },
-        permissions: permissions,
-      })
-    );
+    const rowId = makeDeterministicHashId('bm', batchId, userId);
+
+    try {
+      return await withRetry(() =>
+        this.tablesDB.createRow({
+          databaseId: this.databaseId,
+          tableId: this.collectionId,
+          rowId,
+          data: {
+            batchId,
+            studentId: userId,
+            joinedAt: new Date().toISOString(),
+            enrollmentDate,
+            status,
+            remarks,
+            rollNumber,
+            registerId,
+          },
+          permissions: permissions,
+        })
+      );
+    } catch (err) {
+      if (!isUniqueConflictError(err)) {
+        throw err;
+      }
+
+      // Concurrent addMember raced on idx_unique_membership: re-query and update existing row
+      const raced = await this.listMembers([
+        Query.equal('batchId', batchId),
+        Query.equal('studentId', userId),
+        Query.limit(2),
+      ]);
+      const racedRows = raced.rows || raced.documents || [];
+      if (racedRows.length > 0) {
+        return await this.updateMember(racedRows[0].$id, {
+          status: 'active',
+          role,
+          teamId,
+        }, permissions);
+      }
+      throw err;
+    }
   }
 
   async updateMember(memberDocId, fields = {}, permissions = undefined) {

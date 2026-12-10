@@ -67,20 +67,22 @@ export default async ({ req, res, log, error }) => {
       const databaseId = process.env.DATABASE_ID || 'itimocktest';
       const userProfileCollectionId = process.env.USER_PROFILE_COLLECTION_ID || '66937340001047368f32';
 
-      // Locate profile row
-      const profileList = await tablesDB.listRows({
-        databaseId,
-        tableId: userProfileCollectionId,
-        queries: [Query.equal('userId', userId), Query.limit(1)]
-      });
+      const { resolveUserProfileByUserId } = await import('./idempotencyUtils.js');
 
-      const rows = profileList.rows || profileList.documents || [];
-      if ((profileList.total ?? rows.length) === 0 || rows.length === 0) {
+      // Locate profile row without assuming profile.$id === userId
+      const { profile } = await resolveUserProfileByUserId(
+        tablesDB,
+        databaseId,
+        userProfileCollectionId,
+        userId,
+        trace
+      );
+
+      if (!profile) {
         trace(`No profile found for userId: ${userId}. Skipping update.`);
         return res.json({ success: true, message: 'No profile found', logs: debugLogs });
       }
 
-      const profile = rows[0];
       trace(`Updating lastseen for profile: ${profile.$id}`);
 
       const updatedProfile = await tablesDB.updateRow({

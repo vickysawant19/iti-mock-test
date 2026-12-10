@@ -1,6 +1,7 @@
 import { ID, Query } from "appwrite";
 import conf from "../../config/config";
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
+import { isAppwriteConflictError } from "../../utils/appwriteIdempotency";
 
 export class TradeService {
   constructor() {
@@ -36,9 +37,23 @@ export class TradeService {
         );
       }
 
+      const trimmedCode = tradeCode ? String(tradeCode).trim() : "";
+      if (trimmedCode) {
+        const existingCode = await this.database.listRows({
+          databaseId: conf.databaseId,
+          tableId: conf.tradeCollectionId,
+          queries: [Query.equal("tradeCode", trimmedCode), Query.limit(1)],
+        });
+        if (existingCode.total > 0) {
+          throw new Error(
+            "A trade with the specified trade code already exists.",
+          );
+        }
+      }
+
       const documentData = {
         tradeName,
-        tradeCode: tradeCode || "",
+        tradeCode: trimmedCode,
         duration: parseInt(duration) || 1,
         description: description || "",
         isActive: isActive ?? true,
@@ -51,6 +66,14 @@ export class TradeService {
         data: documentData
       });
     } catch (error) {
+      if (isAppwriteConflictError(error)) {
+        const dupErr = new Error(
+          "A trade with this name or trade code already exists."
+        );
+        dupErr.code = 409;
+        dupErr.cause = error;
+        throw dupErr;
+      }
       throw new Error(`${error.message}`);
     }
   }
@@ -69,6 +92,14 @@ export class TradeService {
       });
     } catch (error) {
       console.log("Appwrite error: update Trade:", error);
+      if (isAppwriteConflictError(error)) {
+        const dupErr = new Error(
+          "A trade with this name or trade code already exists."
+        );
+        dupErr.code = 409;
+        dupErr.cause = error;
+        throw dupErr;
+      }
       return false;
     }
   }

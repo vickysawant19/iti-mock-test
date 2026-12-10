@@ -7,6 +7,7 @@ import { selectUserBatches } from "@/store/activeBatchSlice";
 import { addProfile, selectProfile } from "@/store/profileSlice";
 import userProfileService from "@/services/auth/userProfileService";
 import { checkProfileCompletion } from "@/utils/profileCompletion";
+import { normalizePhoneInt } from "@/utils/phoneUtils";
 
 import StepBasicInfo from "./StepBasicInfo";
 import StepPersonalInfo from "./StepPersonalInfo";
@@ -79,6 +80,8 @@ export default function OnboardingWizard() {
 
       const payload = {
         ...merged,
+        phone: normalizePhoneInt(merged.phone),
+        parentContact: normalizePhoneInt(merged.parentContact),
         userId: user.$id,
         role: ["Student"],
         onboardingStep: nextStep,
@@ -91,7 +94,7 @@ export default function OnboardingWizard() {
       if (existingProfile) {
         updated = await userProfileService.updateUserProfile(existingProfile.$id, payload);
       } else {
-        updated = await userProfileService.createUserProfile(payload);
+        updated = await userProfileService.saveUserProfile(user.$id, payload);
       }
 
       dispatch(addProfile({ data: updated }));
@@ -99,7 +102,7 @@ export default function OnboardingWizard() {
       return true;
     } catch (err) {
       console.error("Onboarding save error:", err);
-      toast.error("Failed to save progress. Please try again.");
+      toast.error(err?.code === 409 ? err.message : "Failed to save progress. Please try again.");
       return false;
     } finally {
       setIsSaving(false);

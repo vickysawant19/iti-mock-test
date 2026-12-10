@@ -775,6 +775,31 @@ export const bulkUpdateMonthlyAttendanceStats = async (
       });
     }
 
+    // Pre-fetch existing monthly stats for this (batchId, yearMonth) so legacy/random $ids are reused cleanly
+    const existingStatsIdMap = new Map();
+    let statsOffset = 0;
+    while (true) {
+      const existingStatsRes = await tablesDB.listRows({
+        databaseId: DB_ID,
+        tableId: MONTHLY_STATS_COL,
+        queries: [
+          Query.equal('batchId', batchId),
+          Query.equal('yearMonth', yearMonth),
+          Query.select(['$id', 'userId']),
+          Query.limit(500),
+          Query.offset(statsOffset),
+        ],
+      });
+      const existingRows = existingStatsRes.rows || existingStatsRes.documents || [];
+      existingRows.forEach((doc) => {
+        if (doc.userId && !existingStatsIdMap.has(doc.userId)) {
+          existingStatsIdMap.set(doc.userId, doc.$id);
+        }
+      });
+      if (existingRows.length < 500) break;
+      statsOffset += existingRows.length;
+    }
+
     // 4. Build monthly stats objects
     const statsObjects = [];
     userRecordsMap.forEach((rows, userId) => {
@@ -827,7 +852,7 @@ export const bulkUpdateMonthlyAttendanceStats = async (
           : 0;
 
       statsObjects.push({
-        $id: generateShortStatId(userId, batchId, yearMonth),
+        $id: existingStatsIdMap.get(userId) || generateShortStatId(userId, batchId, yearMonth),
         userId,
         batchId,
         yearMonth,

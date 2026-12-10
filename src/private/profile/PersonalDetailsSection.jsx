@@ -7,6 +7,7 @@ import InteractiveAvatar from "@/components/components/InteractiveAvatar";
 import { useDispatch, useSelector } from "react-redux";
 import { addProfile } from "@/store/profileSlice";
 import { selectUser } from "@/store/userSlice";
+import { validatePhoneField } from "@/utils/phoneUtils";
 
 const PersonalDetailsSection = ({ isFieldEditable, formMode, targetUserId }) => {
   const { register, watch, setValue } = useFormContext();
@@ -108,7 +109,10 @@ const PersonalDetailsSection = ({ isFieldEditable, formMode, targetUserId }) => 
           type="number"
           required={true}
           icon={<Phone size={18} className="text-gray-400" />}
-          {...register("phone", { required: true })}
+          {...register("phone", {
+            required: "Phone number is required",
+            validate: (value) => validatePhoneField(value, { label: "Phone" }),
+          })}
           disabled={!isFieldEditable("phone")}
           placeholder="e.g. 9876543210"
         />
@@ -118,7 +122,10 @@ const PersonalDetailsSection = ({ isFieldEditable, formMode, targetUserId }) => 
           type="number"
           required={true}
           icon={<Phone size={18} className="text-gray-400" />}
-          {...register("parentContact", { required: true })}
+          {...register("parentContact", {
+            required: "Parent contact is required",
+            validate: (value) => validatePhoneField(value, { label: "Parent contact" }),
+          })}
           disabled={!isFieldEditable("parentContact")}
           placeholder="e.g. 9876543210"
         />

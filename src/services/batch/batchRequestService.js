@@ -3,11 +3,49 @@ import conf from "../../config/config";
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
 import batchStudentService from "./batchStudentService";
 import teamService from "../auth/teamService";
+import {
+  isAppwriteConflictError,
+  makeDeterministicRowId,
+} from "../../utils/appwriteIdempotency";
 
 export class BatchRequestService {
   constructor() {
     this.client = appwriteService.getClient();
     this.database = appwriteService.getTablesDB();
+  }
+
+  async _findRequestByStudentAndBatch(batchId, studentId) {
+    const res = await this.database.listRows({
+      databaseId: conf.databaseId,
+      tableId: conf.batchRequestsCollectionId,
+      queries: [
+        Query.equal("batchId", batchId),
+        Query.equal("studentId", studentId),
+        Query.limit(1),
+      ],
+    });
+    return res.rows?.[0] || res.documents?.[0] || null;
+  }
+
+  async _createOrRecoverRequest(batchId, studentId, data, onConflictExisting) {
+    const rowId = makeDeterministicRowId("breq", batchId, studentId);
+    try {
+      return await this.database.createRow({
+        databaseId: conf.databaseId,
+        tableId: conf.batchRequestsCollectionId,
+        rowId,
+        data,
+      });
+    } catch (error) {
+      if (!isAppwriteConflictError(error)) {
+        throw error;
+      }
+      const existing = await this._findRequestByStudentAndBatch(batchId, studentId);
+      if (existing) {
+        return await onConflictExisting(existing);
+      }
+      throw error;
+    }
   }
 
   // Send a request to join a batch
@@ -48,19 +86,24 @@ export class BatchRequestService {
         }
       }
 
-      // Create new request
-      return await this.database.createRow({
-        databaseId: conf.databaseId,
-        tableId: conf.batchRequestsCollectionId,
-        rowId: "unique()",
-        data: {
+      // Create new request idempotently (race-safe with idx_student_batch)
+      return await this._createOrRecoverRequest(
+        batchId,
+        studentId,
+        {
           batchId,
           studentId,
           status: "pending",
           createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          updatedAt: new Date().toISOString(),
+        },
+        async (existing) => {
+          if (existing.status === "rejected") {
+            return await this.updateRequestStatus(existing.$id, "pending");
+          }
+          return existing;
         }
-      });
+      );
     } catch (error) {
       console.error("Appwrite error: sendRequest:", error);
       throw new Error(`Error: ${error.message}`);
@@ -218,19 +261,24 @@ export class BatchRequestService {
         request = await this.updateRequestStatus(request.$id, "approved");
       }
     } else {
-      request = await this.database.createRow({
-        databaseId: conf.databaseId,
-        tableId: conf.batchRequestsCollectionId,
-        rowId: "unique()",
-        data: {
+      request = await this._createOrRecoverRequest(
+        batchId,
+        studentId,
+        {
           batchId,
           studentId,
           status: "approved",
-          requestedBy: "teacher", 
+          requestedBy: "teacher",
           createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          updatedAt: new Date().toISOString(),
+        },
+        async (existingReq) => {
+          if (existingReq.status !== "approved") {
+            return await this.updateRequestStatus(existingReq.$id, "approved");
+          }
+          return existingReq;
         }
-      });
+      );
     }
 
     try {
@@ -269,19 +317,20 @@ export class BatchRequestService {
       return await this.updateRequestStatus(existing.rows[0].$id, "rejected");
     }
 
-    return await this.database.createRow({
-      databaseId: conf.databaseId,
-      tableId: conf.batchRequestsCollectionId,
-      rowId: "unique()",
-      data: {
+    return await this._createOrRecoverRequest(
+      batchId,
+      studentId,
+      {
         batchId,
         studentId,
         status: "rejected",
         requestedBy: "teacher",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }
-    });
+      },
+      async (existingReq) =>
+        await this.updateRequestStatus(existingReq.$id, "rejected")
+    );
   }
 
   // Delete a request completely from the database

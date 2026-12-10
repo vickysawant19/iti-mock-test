@@ -12,6 +12,7 @@ import { addProfile, selectProfile } from "@/store/profileSlice";
 import AcademicAndBatchSection from "./AcademicAndBatchSection";
 import PersonalDetailsSection from "./PersonalDetailsSection";
 import Loader from "@/components/components/Loader";
+import { normalizePhoneInt, normalizePhoneString } from "@/utils/phoneUtils";
 
 const EmbeddedProfileForm = ({ explicitUserId, onSuccess, onCancel, defaultBatchId, initialData }) => {
   const [isLoading, setIsLoading] = useState(true);
@@ -44,11 +45,7 @@ const EmbeddedProfileForm = ({ explicitUserId, onSuccess, onCancel, defaultBatch
   const isStudent = !isTeacher;
 
   // Helper to format phone for numeric input field
-  const cleanPhone = (val) => {
-    if (!val) return "";
-    const str = String(val).replace(/^\+91/, "").replace(/\D/g, "");
-    return str.length > 10 ? str.slice(-10) : str;
-  };
+  const cleanPhone = (val) => normalizePhoneString(val);
 
   // Define which fields students can edit
   const studentEditableFields = [
@@ -157,11 +154,13 @@ const EmbeddedProfileForm = ({ explicitUserId, onSuccess, onCancel, defaultBatch
         // Teacher creating a profile for a student explicitly
         data.role = ["Student"];
         data.userId = targetUserId;
+        data.phone = normalizePhoneInt(data.phone);
+        data.parentContact = normalizePhoneInt(data.parentContact);
         // Teachers completing profile effectively auto-approve the structure constraints
         data.isProfileComplete = true; 
         data.onboardingStep = 4;
         
-        updatedProfile = await userProfileService.createUserProfile(data);
+        updatedProfile = await userProfileService.saveUserProfile(targetUserId, data);
         toast.success("Student profile created successfully!");
         if (onSuccess) onSuccess(updatedProfile);
 
@@ -177,6 +176,8 @@ const EmbeddedProfileForm = ({ explicitUserId, onSuccess, onCancel, defaultBatch
           data.isProfileComplete = true;
           data.onboardingStep = 4;
         }
+        data.phone = normalizePhoneInt(data.phone);
+        data.parentContact = normalizePhoneInt(data.parentContact);
         updatedProfile = await userProfileService.updateUserProfile(
           existingProfile.$id,
           { ...data }
@@ -190,15 +191,18 @@ const EmbeddedProfileForm = ({ explicitUserId, onSuccess, onCancel, defaultBatch
         data.role = user.labels;
         data.userId = user.$id;
         data.userName = data.userName || user.name;
-        updatedProfile = await userProfileService.createUserProfile(data);
+        data.phone = normalizePhoneInt(data.phone);
+        data.parentContact = normalizePhoneInt(data.parentContact);
+        updatedProfile = await userProfileService.saveUserProfile(user.$id, data);
         dispatch(addProfile({ data: updatedProfile }));
         toast.success("Profile created successfully!");
         if (onSuccess) onSuccess(updatedProfile);
       }
     } catch (err) {
       console.error("Error saving profile:", err);
-      setError("Failed to save profile. Please try again.");
-      toast.error("Failed to save profile. Please try again.");
+      const errMsg = err?.code === 409 ? err.message : "Failed to save profile. Please try again.";
+      setError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
     }

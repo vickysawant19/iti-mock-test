@@ -2,6 +2,10 @@ import { Query, ID } from "appwrite";
 import conf from "../../config/config";
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
 import PermissionBuilder from "../../utils/permissionBuilder";
+import {
+  isAppwriteConflictError,
+  makeDeterministicRowId,
+} from "../../utils/appwriteIdempotency";
 
 export class DailyDiaryService {
   constructor() {
@@ -38,19 +42,59 @@ export class DailyDiaryService {
     try {
       const activeTeamId = teamId || data.teamId;
       const permissions = activeTeamId ? PermissionBuilder.diary(activeTeamId) : undefined;
+      const hasCompositeKey = Boolean(data?.batchId && data?.date);
 
-      return await this.database.createRow({
-        databaseId: conf.databaseId,
-        tableId: this.collectionId,
-        rowId: ID.unique(),
-        data: {
-          ...data,
-        },
-        permissions: permissions
-      });
+      const findExisting = async () => {
+        if (!hasCompositeKey) return null;
+        const existing = await this.database.listRows({
+          databaseId: conf.databaseId,
+          tableId: this.collectionId,
+          queries: [
+            Query.equal("batchId", data.batchId),
+            Query.equal("date", data.date),
+            Query.limit(1),
+          ],
+        });
+        return existing?.rows?.[0] || existing?.documents?.[0] || null;
+      };
+
+      const existing = await findExisting();
+      if (existing?.$id) {
+        return await this.updateRow(existing.$id, data);
+      }
+
+      const rowId = hasCompositeKey
+        ? makeDeterministicRowId("dd", data.batchId, data.date)
+        : ID.unique();
+
+      try {
+        return await this.database.createRow({
+          databaseId: conf.databaseId,
+          tableId: this.collectionId,
+          rowId,
+          data: {
+            ...data,
+          },
+          permissions: permissions,
+        });
+      } catch (createErr) {
+        if (!isAppwriteConflictError(createErr) || !hasCompositeKey) {
+          throw createErr;
+        }
+        const raced = await findExisting();
+        if (raced?.$id) {
+          return await this.updateRow(raced.$id, data);
+        }
+        const conflictErr = new Error(
+          "A daily diary entry already exists for this batch and date."
+        );
+        conflictErr.code = 409;
+        conflictErr.cause = createErr;
+        throw conflictErr;
+      }
     } catch (error) {
       console.error("Appwrite error: creating daily diary entry:", error);
-      throw new Error(`Error: ${error.message.split(".")[0]}`);
+      throw new Error(error?.code === 409 ? error.message : `Error: ${error.message.split(".")[0]}`);
     }
   }
 

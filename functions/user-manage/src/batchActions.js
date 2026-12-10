@@ -16,7 +16,7 @@ export const handleBatchAction = async (action, req, res, client, log, trace) =>
 
   const auditDomain = new AuditDomain(auditRepo);
   const batchDomain = new BatchDomain(batchRepo, teamRepo, batchMemberRepo, PermissionPolicy, trace);
-  const membershipDomain = new MembershipDomain(batchRepo, teamRepo, batchMemberRepo, trace);
+  const membershipDomain = new MembershipDomain(batchRepo, teamRepo, batchMemberRepo, PermissionPolicy, trace);
 
   const payload = req.bodyJson || {};
   const actorId = payload.actorId || payload.teacherId || payload.userId || 'system';

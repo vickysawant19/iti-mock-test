@@ -12,6 +12,7 @@ import { addUser, selectUser } from "@/store/userSlice";
 import { addProfile } from "@/store/profileSlice";
 import { initializeActiveBatch } from "@/store/activeBatchSlice";
 import { checkProfileCompletion } from "@/utils/profileCompletion";
+import { normalizePhoneString, validatePhoneField } from "@/utils/phoneUtils";
 import authImg from "@/assets/auth-illustration.webp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,7 +59,7 @@ const Signup = () => {
         ...data,
         labels: [data.labels],
         name: data.name || "", // Captured here, and pre-filled in onboarding
-        phone: data.phone || "", // Captured here
+        phone: normalizePhoneString(data.phone), // Captured here
         countryCode: "+91",
       };
       
@@ -189,8 +190,9 @@ const Signup = () => {
                   placeholder="9876543210"
                   {...register("phone", { 
                     required: "Phone number is required",
+                    validate: (value) => validatePhoneField(value),
                     pattern: {
-                      value: /^[0-9]{10}$/,
+                      value: /^(?:\+?91|0)?[6-9]\d{9}$/,
                       message: "Please enter a valid 10-digit phone number"
                     }
                   })}

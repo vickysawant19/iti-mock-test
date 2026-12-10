@@ -4,12 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { normalizePhoneString, validatePhoneField } from "@/utils/phoneUtils";
 
 export default function StepBasicInfo({ initialData, onNext, isSaving }) {
   const { register, handleSubmit, formState: { errors } } = useForm({
     values: {
       userName: initialData?.userName || "",
-      phone: initialData?.phone || "",
+      phone: normalizePhoneString(initialData?.phone),
     },
   });
 
@@ -58,10 +59,7 @@ export default function StepBasicInfo({ initialData, onNext, isSaving }) {
               placeholder="9876543210"
               {...register("phone", {
                 required: "Phone number is required",
-                pattern: {
-                  value: /^\+?[0-9]{6,15}$/,
-                  message: "Invalid phone number",
-                },
+                validate: (value) => validatePhoneField(value),
               })}
               className={errors.phone ? "border-red-500 focus-visible:ring-red-500" : ""}
             />

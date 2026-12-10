@@ -1,7 +1,7 @@
 import { DatabaseService } from "../core/database.service";
 import conf from "../../config/config";
 import { Query } from "../core/appwriteClient";
-import { ID } from "appwrite";
+import { getOrInitDailyMissions } from "./gamificationCore";
 
 // Helper to get local date string in YYYY-MM-DD format (respecting user's local timezone / IST)
 function getLocalDateString(date: Date = new Date()): string {
@@ -68,53 +68,36 @@ export class DailyMissionsService extends DatabaseService {
     const today = getLocalDateString(); // "YYYY-MM-DD" in local time (IST)
 
     try {
-      const res = await this.listRows<DailyMission>([
-        Query.equal("studentId", studentId),
-        Query.equal("date", today),
-        Query.limit(10),
-      ]);
-
-      if (res.total > 0) {
-        return res.rows;
-      }
-
-      // First visit of the day — generate and store missions
-      return await this.generateMissions(studentId, batchId, today);
+      const templates = pickDailyMissions(studentId, today);
+      return await getOrInitDailyMissions({
+        studentId,
+        batchId,
+        date: today,
+        templates,
+        findExistingForDay: async (sid: string, date: string) => {
+          const res = await this.listRows<DailyMission>([
+            Query.equal("studentId", sid),
+            Query.equal("date", date),
+            Query.limit(10),
+          ]);
+          return res.rows || [];
+        },
+        findExistingMission: async (sid: string, missionId: string, date: string) => {
+          const res = await this.listRows<DailyMission>([
+            Query.equal("studentId", sid),
+            Query.equal("missionId", missionId),
+            Query.equal("date", date),
+            Query.limit(1),
+          ]);
+          return res.rows?.[0] || null;
+        },
+        createMissionRow: async (rowId: string, data: any) =>
+          this.createRow<DailyMission>(data, undefined, rowId),
+      });
     } catch (err) {
       console.error("[DailyMissionsService] getTodayMissions failed:", err);
       return [];
     }
-  }
-
-  /**
-   * Creates today's mission documents in the database.
-   */
-  private async generateMissions(studentId: string, batchId: string, date: string): Promise<DailyMission[]> {
-    const templates = pickDailyMissions(studentId, date);
-    const created: DailyMission[] = [];
-
-    for (const tpl of templates) {
-      try {
-        const doc = await this.createRow<DailyMission>({
-          studentId,
-          batchId,
-          date,
-          missionId: tpl.missionId,
-          type: tpl.type,
-          label: tpl.label,
-          progress: 0,
-          target: tpl.target,
-          rewardXp: tpl.rewardXp,
-          rewardCoins: tpl.rewardCoins,
-          claimed: false,
-        }, undefined, ID.unique());
-        created.push(doc);
-      } catch (err) {
-        console.warn("[DailyMissionsService] Failed to create mission:", tpl.missionId, err);
-      }
-    }
-
-    return created;
   }
 
   /**

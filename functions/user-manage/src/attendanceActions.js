@@ -13,6 +13,7 @@ import {
   updateIncrementalMonthlyAttendanceStats,
 } from './statsHelper.js';
 import PermissionPolicy from './policies/permissionPolicy.js';
+import { makeDeterministicHashId } from './idempotencyUtils.js';
 
 const BATCH_COLLECTION_ID = process.env.BATCH_COLLECTION_ID || '66936df000108d8e2364';
 const BATCH_STUDENTS_COLLECTION_ID = process.env.BATCH_STUDENTS_COLLECTION_ID || 'batchStudents';
@@ -397,7 +398,7 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
           }
         } else {
           newRecords.push({
-            $id: ID.unique(),
+            $id: makeDeterministicHashId('att', record.userId, batchId, date),
             userId: record.userId,
             batchId: batchId,
             tradeId: record.tradeId || null,
@@ -565,7 +566,7 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
           const finalAttendanceStatus = r.attendanceStatus || String(finalStatus).toUpperCase();
           const finalVerificationStatus = callerIsStaff ? (r.verificationStatus || 'VERIFIED') : (r.verificationStatus || 'PENDING');
           const payload = {
-            $id: existing ? existing.$id : ID.unique(),
+            $id: existing ? existing.$id : makeDeterministicHashId('att', r.userId, bId, r.date),
             userId: r.userId,
             batchId: bId,
             tradeId: r.tradeId || existing?.tradeId || null,
@@ -854,7 +855,7 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
         result = await tablesDB.createRow({
           databaseId: DB_ID,
           tableId: NEW_ATTENDANCE_COL_ID,
-          rowId: ID.unique(),
+          rowId: makeDeterministicHashId('att', userId, batchId, date),
           data: {
             userId,
             batchId,
@@ -1190,7 +1191,7 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
             holidayDoc = await tablesDB.createRow({
               databaseId: DB_ID,
               tableId: HOLIDAY_DAYS_COLLECTION_ID,
-              rowId: ID.unique(),
+              rowId: makeDeterministicHashId('hol', batchId, formattedDate),
               data: {
                 batchId,
                 date: formattedDate,

@@ -3,6 +3,7 @@ import conf from "../../config/config";
 import { Query } from "../core/appwriteClient";
 import { gameService } from "./game.service";
 import { ID } from "appwrite";
+import { getOrInitChallengeProgress } from "./gamificationCore";
 
 export interface BatchChallenge {
   $id?: string;
@@ -56,6 +57,35 @@ export class ChallengeService extends DatabaseService {
   /**
    * Creates a new challenge for a batch.
    */
+  private async getOrCreateProgress(
+    challengeId: string,
+    studentId: string,
+    batchId: string,
+    defaults: { progress?: number; claimed?: boolean } = {}
+  ): Promise<BatchChallengeProgress> {
+    return getOrInitChallengeProgress({
+      studentId,
+      challengeId,
+      findExisting: async (sid: string, cid: string) => {
+        const res = await progressService.listRows<BatchChallengeProgress>([
+          Query.equal("challengeId", cid),
+          Query.equal("studentId", sid),
+          Query.limit(1),
+        ]);
+        return res.rows?.[0] || null;
+      },
+      createRow: async (rowId: string, data: any) =>
+        progressService.createRow<BatchChallengeProgress>(data, undefined, rowId),
+      buildDefaults: () => ({
+        challengeId,
+        studentId,
+        batchId,
+        progress: defaults.progress ?? 0,
+        claimed: defaults.claimed ?? false,
+      }),
+    });
+  }
+
   async createChallenge(data: Omit<BatchChallenge, "$id" | "$createdAt" | "$updatedAt">): Promise<BatchChallenge> {
     try {
       this.challengesCache.delete(data.batchId);
@@ -171,13 +201,7 @@ export class ChallengeService extends DatabaseService {
 
         if (!progressDoc) {
           try {
-            progressDoc = await progressService.createRow<BatchChallengeProgress>({
-              challengeId: challenge.$id,
-              studentId,
-              batchId,
-              progress: 0,
-              claimed: false
-            }, undefined, ID.unique());
+            progressDoc = await this.getOrCreateProgress(challenge.$id, studentId, batchId);
           } catch (err) {
             console.warn("[ChallengeService] error creating progress row:", err);
             continue;
@@ -273,27 +297,15 @@ export class ChallengeService extends DatabaseService {
       // 4. Set progress claimed status to true
       const progressService = new DatabaseService(conf.challengesProgressCollectionId);
       try {
-        const res = await progressService.listRows<BatchChallengeProgress>([
-          Query.equal("challengeId", challengeId),
-          Query.equal("studentId", studentId),
-          Query.limit(1)
-        ]);
-        if (res.total > 0) {
-          const pDoc = res.rows[0];
-          if (pDoc.$id) {
-            await progressService.updateRow<BatchChallengeProgress>(pDoc.$id, {
-              claimed: true,
-              progress: challenge.target || pDoc.progress
-            });
-          }
-        } else {
-          await progressService.createRow<BatchChallengeProgress>({
-            challengeId,
-            studentId,
-            batchId: challenge.batchId,
-            progress: challenge.target || 0,
-            claimed: true
-          }, undefined, ID.unique());
+        const pDoc = await this.getOrCreateProgress(challengeId, studentId, challenge.batchId, {
+          progress: challenge.target || 0,
+          claimed: true,
+        });
+        if (pDoc.$id && (!pDoc.claimed || pDoc.progress !== (challenge.target || pDoc.progress))) {
+          await progressService.updateRow<BatchChallengeProgress>(pDoc.$id, {
+            claimed: true,
+            progress: challenge.target || pDoc.progress
+          });
         }
       } catch (err) {
         console.warn("[ChallengeService] Failed to update progress row to claimed:", err);
@@ -393,13 +405,19 @@ export class ChallengeService extends DatabaseService {
             writePromises.push(
               (async () => {
                 try {
-                  await progressService.createRow<BatchChallengeProgress>({
-                    challengeId: challenge.$id!,
-                    studentId,
-                    batchId,
+                  const pDoc = await this.getOrCreateProgress(challenge.$id!, studentId, batchId, {
                     progress: amount,
-                    claimed: false
-                  }, undefined, ID.unique());
+                    claimed: false,
+                  });
+                  if (pDoc.$id && !pDoc.claimed && pDoc.progress !== amount && amount > (pDoc.progress || 0)) {
+                    const maxTarget = challenge.target || 0;
+                    const newProgress = Math.min(Math.max(pDoc.progress || 0, amount), maxTarget);
+                    if (newProgress !== pDoc.progress) {
+                      await progressService.updateRow<BatchChallengeProgress>(pDoc.$id, {
+                        progress: newProgress,
+                      });
+                    }
+                  }
                 } catch (err) {
                   console.warn("[ChallengeService] error creating progress row:", err);
                 }

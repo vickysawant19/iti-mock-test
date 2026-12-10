@@ -27,6 +27,7 @@ import batchStudentService from "@/services/batch/batchStudentService";
 import { toast } from "react-toastify";
 import EmbeddedProfileForm from "@/private/profile/EmbeddedProfileForm";
 import conf from "@/config/config";
+import { normalizePhoneInt, validatePhoneField } from "@/utils/phoneUtils";
 
 const AddStudentForm = ({ defaultBatchId, teacherBatches = [] }) => {
   // State for tracking search/create mode and data
@@ -234,15 +235,18 @@ const AddStudentForm = ({ defaultBatchId, teacherBatches = [] }) => {
       
       // If no profile, create a blank one implicitly
       if (userResult.noProfile) {
-        await userProfileService.createUserProfile({
-          userId: uId,
-          userName: userResult.userName || userResult.name || "",
-          email: userResult.email || "",
-          phone: userResult.phone || "",
-          role: ["Student"],
-          onboardingStep: 1, 
-          isProfileComplete: false
-        });
+        await userProfileService.getOrCreateUserProfile(
+          {
+            userId: uId,
+            userName: userResult.userName || userResult.name || "",
+            email: userResult.email || "",
+            phone: normalizePhoneInt(userResult.phone),
+            role: ["Student"],
+            onboardingStep: 1,
+            isProfileComplete: false,
+          },
+          { updateIfExists: false }
+        );
       }
       
       // Send the request
@@ -715,10 +719,7 @@ const AddStudentForm = ({ defaultBatchId, teacherBatches = [] }) => {
                     className="pl-10 block w-full border border-gray-300 rounded-md shadow-xs focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm p-2 disabled:bg-gray-100 disabled:cursor-not-allowed dark:bg-gray-700 dark:border-gray-600 dark:text-white"
                     {...registerCreate("phone", {
                       required: "Phone is required",
-                      pattern: {
-                        value: /^[0-9]{7,15}$/,
-                        message: "Phone number must be 7-15 digits",
-                      },
+                      validate: (value) => validatePhoneField(value),
                     })}
                   />
                 </div>

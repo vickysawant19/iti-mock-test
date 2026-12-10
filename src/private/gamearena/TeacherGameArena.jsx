@@ -44,8 +44,8 @@ import SendAnnouncementModal from "@/components/notifications/SendAnnouncementMo
 import { challengeService, CHALLENGE_TEMPLATES } from "@/services/gamification/challenge.service";
 import { gameService } from "@/services/gamification/game.service";
 import { leaderboardService } from "@/services/gamification/leaderboard.service";
-import { BADGES } from "@/services/gamification/reward.service";
-import { ID } from "appwrite";
+import { BADGES, rewardService } from "@/services/gamification/reward.service";
+
 import conf from "@/config/config";
 
 const TeacherGameArena = ({
@@ -350,13 +350,17 @@ const TeacherGameArena = ({
         }
         
         // Add achievement directly
-        const { rewardService } = await import("@/services/gamification/reward.service");
-        await rewardService.createRow({
-          studentId: selectedStudent,
-          achievementId: selectedBadge,
-          unlockedAt: new Date().toISOString(),
-          batchId: batchContext.batchId,
-        }, undefined, ID.unique());
+        await rewardService.unlockAchievement(
+          selectedStudent,
+          selectedBadge,
+          batchContext.batchId
+        );
+
+
+
+
+
+
         
         alert(`Successfully awarded ${BADGES[selectedBadge]?.title} Badge to ${studentName}!`);
       } else {

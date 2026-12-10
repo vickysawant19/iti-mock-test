@@ -1,6 +1,7 @@
 import { tablesDb, Query } from "./appwriteClient";
 import conf from "../../config/config";
 import { ID } from "appwrite";
+import { preserveAppwriteError } from "@/utils/appwriteIdempotency";
 
 export interface ListRowsResponse<T> {
   total: number;
@@ -128,7 +129,7 @@ export class DatabaseService {
       ) as T;
     } catch (error: any) {
       console.error(`Error creating row in ${this.tableId}:`, error);
-      throw new Error(`Failed to create row: ${error?.message}`);
+      throw preserveAppwriteError(error, "Failed to create row");
     }
   }
 

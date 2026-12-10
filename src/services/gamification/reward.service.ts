@@ -1,8 +1,8 @@
 import { DatabaseService } from "../core/database.service";
 import conf from "../../config/config";
 import { Query } from "../core/appwriteClient";
-import { ID } from "appwrite";
 import { StudentGameStats } from "./game.service";
+import { unlockAchievementIdempotent } from "./gamificationCore";
 
 export interface StudentAchievement {
   $id?: string;
@@ -123,15 +123,10 @@ export class RewardService extends DatabaseService {
         newUnlocks.push(BADGES.batch_champ);
       }
 
-      // Create new achievements in DB
+      // Create new achievements in DB idempotently
       for (const badge of newUnlocks) {
         try {
-          await this.createRow<StudentAchievement>({
-            studentId: stats.studentId,
-            achievementId: badge.id,
-            unlockedAt: new Date().toISOString(),
-            batchId: batchId,
-          }, undefined, ID.unique());
+          await this.unlockAchievement(stats.studentId, badge.id, batchId);
         } catch (err) {
           console.error(`[RewardService] Failed to save achievement ${badge.id}:`, err);
         }
@@ -142,6 +137,28 @@ export class RewardService extends DatabaseService {
       console.error("[RewardService] checkAndUnlockAchievements failed:", error);
       return [];
     }
+  }
+  async unlockAchievement(
+    studentId: string,
+    achievementId: string,
+    batchId: string
+  ): Promise<StudentAchievement> {
+    return unlockAchievementIdempotent({
+      studentId,
+      achievementId,
+      batchId,
+      findExisting: async (sid: string, aid: string, bid: string) => {
+        const res = await this.listRows<StudentAchievement>([
+          Query.equal("studentId", sid),
+          Query.equal("achievementId", aid),
+          Query.equal("batchId", bid),
+          Query.limit(1),
+        ]);
+        return res.rows?.[0] || null;
+      },
+      createRow: async (rowId: string, data: any) =>
+        this.createRow<StudentAchievement>(data, undefined, rowId),
+    });
   }
 }
 

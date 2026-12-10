@@ -1,4 +1,4 @@
-import { Query } from "node-appwrite";
+import { Query, ID } from "node-appwrite";
 
 const generateMockTest = async ({
   userId,
@@ -168,7 +168,7 @@ const generateMockTest = async ({
     const response = await database.createRow({
       databaseId,
       tableId: questionPapersCollectionId,
-      rowId: "unique()",
+      rowId: ID.unique(),
       data: questionPaper
     });
 
