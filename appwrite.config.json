@@ -61,7 +61,7 @@
                 "databases.*.tables.notifications.rows.*.create"
             ],
             "schedule": "0 4 * * 1-6",
-            "timeout": 15,
+            "timeout": 60,
             "commands": "npm install",
             "scopes": [
                 "users.read",

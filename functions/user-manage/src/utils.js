@@ -77,3 +77,116 @@ export const formatPhoneNumber = (countryCode, phone) => {
   const cleanPhone = phone.replace(/\D/g, '');
   return `+${cleanCountryCode}${cleanPhone}`;
 };
+
+const TRANSIENT_NETWORK_PATTERNS = [
+  'timeout',
+  'timed out',
+  'aborted',
+  'fetch failed',
+  'econnreset',
+  'etimedout',
+  'ehostunreach',
+  'enotfound',
+  'socket hang up',
+  'und_err',
+];
+
+export const isTransientAppwriteError = (error) => {
+  if (!error) return false;
+  const code = Number(error.code ?? error.status ?? error.responseStatusCode ?? 0);
+  if (code === 408 || code === 429 || (code >= 500 && code < 600)) {
+    return true;
+  }
+  const name = String(error.name || '').toLowerCase();
+  if (name === 'timeouterror' || name === 'aborterror') {
+    return true;
+  }
+  const msg = String(error.message || '').toLowerCase();
+  const causeMsg = String(error.cause?.message || error.cause?.code || '').toLowerCase();
+  return TRANSIENT_NETWORK_PATTERNS.some(
+    (pattern) => msg.includes(pattern) || causeMsg.includes(pattern)
+  );
+};
+
+export const isIdempotentRequest = (method, params) => {
+  const upperMethod = String(method || '').toUpperCase();
+  if (
+    upperMethod === 'GET' ||
+    upperMethod === 'HEAD' ||
+    upperMethod === 'PUT' ||
+    upperMethod === 'PATCH' ||
+    upperMethod === 'DELETE'
+  ) {
+    return true;
+  }
+  // POST is safe to retry only when the caller specifies an explicit row/doc ID
+  if (upperMethod === 'POST' && params && typeof params === 'object') {
+    const explicitId = params.rowId || params.documentId || params.userId;
+    if (explicitId && explicitId !== 'unique()') {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Wrap a node-appwrite Client so every request fails fast on stalled Keep-Alive
+ * sockets via AbortSignal.timeout and retries safe/idempotent requests once.
+ */
+export const wrapClientWithTimeoutAndRetry = (
+  client,
+  { timeoutMs = 5500, maxAttempts = 2, retryDelayMs = 150 } = {}
+) => {
+  if (!client || client.__timeoutWrapped) return client;
+
+  if (typeof client.prepareRequest === 'function') {
+    const origPrepareRequest = client.prepareRequest.bind(client);
+    client.prepareRequest = (method, url, headers = {}, params = {}) => {
+      const prepared = origPrepareRequest(method, url, headers, params);
+      if (prepared?.options && !prepared.options.signal && typeof AbortSignal?.timeout === 'function') {
+        prepared.options.signal = AbortSignal.timeout(timeoutMs);
+      }
+      return prepared;
+    };
+  }
+
+  if (typeof client.call === 'function') {
+    const origCall = client.call.bind(client);
+    client.call = async (method, url, headers = {}, params = {}, responseType = 'json') => {
+      const idempotent = isIdempotentRequest(method, params);
+      const attempts = idempotent ? Math.max(1, maxAttempts) : 1;
+      let lastError;
+
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        let timer;
+        try {
+          const callPromise = origCall(method, url, headers, params, responseType);
+          const timeoutPromise = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              const err = new Error(`Appwrite API request timed out after ${timeoutMs}ms`);
+              err.name = 'TimeoutError';
+              err.code = 408;
+              reject(err);
+            }, timeoutMs + 250);
+          });
+          return await Promise.race([callPromise, timeoutPromise]);
+        } catch (err) {
+          lastError = err;
+          if (attempt >= attempts || !isTransientAppwriteError(err)) {
+            throw err;
+          }
+          if (retryDelayMs > 0) {
+            await new Promise((r) => setTimeout(r, retryDelayMs));
+          }
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+
+      throw lastError;
+    };
+  }
+
+  client.__timeoutWrapped = true;
+  return client;
+};

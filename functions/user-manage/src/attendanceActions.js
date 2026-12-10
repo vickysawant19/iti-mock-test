@@ -304,7 +304,10 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
       logger(`[markBatchAttendance] START batch=${batchId}, date=${date}, items=${attendanceData.length}`);
 
       const [{ enrollmentMap, studentSet }, isHoliday, existingRows] = await Promise.all([
-        getBatchStudentMap(tablesDB, DB_ID, batchId),
+        getBatchStudentMap(tablesDB, DB_ID, batchId).catch((err) => {
+          logger(`[markBatchAttendance] getBatchStudentMap fallback: ${err.message}`);
+          return { enrollmentMap: new Map(), studentSet: new Set() };
+        }),
         isBatchHoliday(tablesDB, DB_ID, batchId, date),
         fetchAllTableRows(tablesDB, DB_ID, NEW_ATTENDANCE_COL_ID, [
           Query.equal('batchId', batchId),
@@ -364,8 +367,8 @@ export const handleAttendanceAction = async (action, req, res, client, tablesDB,
             existing.status !== status ||
             existing.attendanceStatus !== attendanceStatus ||
             existing.dayType !== dayType ||
-            existing.leaveType !== leaveType ||
-            existing.remarks !== remarks ||
+            (existing.leaveType || null) !== leaveType ||
+            (existing.remarks || null) !== remarks ||
             existing.verificationStatus === 'PENDING' ||
             !Array.isArray(existing.$permissions) ||
             existing.$permissions.length === 0;

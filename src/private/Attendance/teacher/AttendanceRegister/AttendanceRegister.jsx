@@ -920,6 +920,30 @@ const AttendanceRegister = () => {
   // ─────────────────────────────────────────────────────────────────────────
   const handleSaveAttendance = useCallback(
     async (statuses) => {
+      const mergeSavedAttendance = (docs = [], extraUserIds = []) => {
+        const docIds = new Set(docs.map((r) => r.$id));
+        const nextAttendance = [
+          ...(newAttendanceRef.current || []).filter((att) => !docIds.has(att.$id)),
+          ...docs,
+        ];
+        newAttendanceRef.current = nextAttendance;
+        setNewAttendance(nextAttendance);
+
+        const savedUserIds = Array.from(
+          new Set([
+            ...extraUserIds,
+            ...docs.map((r) => r.userId).filter(Boolean),
+          ]),
+        );
+        const savedUserSet = new Set(savedUserIds);
+        setPendingRequests((prev) =>
+          (prev || []).filter(
+            (req) => !(req.date === selectedDate && savedUserSet.has(req.userId)),
+          ),
+        );
+        syncCurrentMonthStatsForUsers(nextAttendance, savedUserIds);
+      };
+
       try {
         const batch = batches.get(selectedBatch);
         const isHoliday = holidays.has(selectedDate);
@@ -956,28 +980,31 @@ const AttendanceRegister = () => {
         );
 
         const successDocs = response?.success || [];
-        const successIds = new Set(successDocs.map((r) => r.$id));
-        const nextAttendance = [
-          ...(newAttendanceRef.current || []).filter((att) => !successIds.has(att.$id)),
-          ...successDocs,
-        ];
-        newAttendanceRef.current = nextAttendance;
-        setNewAttendance(nextAttendance);
-
-        // Update pending requests & current-month summary stats in-memory
-        const savedUserIds = Array.from(new Set(Object.keys(statuses)));
-        const savedUserSet = new Set(savedUserIds);
-        setPendingRequests((prev) =>
-          (prev || []).filter(
-            (req) => !(req.date === selectedDate && savedUserSet.has(req.userId)),
-          ),
-        );
-        syncCurrentMonthStatsForUsers(nextAttendance, savedUserIds);
+        mergeSavedAttendance(successDocs, Object.keys(statuses));
 
         handleCloseModal();
       } catch (error) {
         console.error("Error saving attendance:", error);
-        toast.error("Failed to save attendance");
+        try {
+          let reconciledDocs = error?.reconciledDocs;
+          if (!Array.isArray(reconciledDocs)) {
+            const latest = await newAttendanceService.getBatchAttendanceByDate(
+              selectedBatch,
+              selectedDate,
+            );
+            reconciledDocs = latest?.documents || [];
+          }
+          if (reconciledDocs.length > 0) {
+            mergeSavedAttendance(reconciledDocs);
+          }
+        } catch (reconcileError) {
+          console.warn(
+            "Failed to reconcile saved attendance after error:",
+            reconcileError,
+          );
+        }
+        toast.error(error?.message || "Failed to save attendance");
+        throw error;
       }
     },
     [batches, selectedBatch, selectedDate, user?.$id, holidays, syncCurrentMonthStatsForUsers],

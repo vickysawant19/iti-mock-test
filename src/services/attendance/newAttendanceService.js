@@ -7,10 +7,24 @@ import {
 import { appwriteClientService as appwriteService } from "../core/appwriteClient";
 import { attendanceAnalyticsService } from "./attendanceAnalyticsService";
 import { attendanceTrackingService } from "./attendanceTrackingService";
+import {
+  runMarkBatchWithReconciliation,
+  unwrapFunctionExecution,
+} from "./attendanceExecutionHelpers";
 
 class NewAttendanceService {
   constructor() {
     this.database = appwriteService.getTablesDB();
+  }
+
+  async _invokeUserManage(actionPayload, fallbackMessage, logLabel = null) {
+    const functions = appwriteService.getFunctions();
+    const response = await functions.createExecution(
+      conf.userManageFunctionId,
+      JSON.stringify(actionPayload),
+      false,
+    );
+    return unwrapFunctionExecution(response, fallbackMessage, logLabel);
   }
 
   // Fetch all documents using pagination (handles documents.total automatically with max 5000 page size)
@@ -281,43 +295,33 @@ class NewAttendanceService {
     try {
       // Ensure date is in YYYY-MM-DD format (10 characters)
       const formattedDate = this.formatDate(date);
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "createAttendance",
-        userId,
-        batchId,
-        tradeId,
-        date: formattedDate,
-        status:
-          status ||
-          (attendanceStatus ? attendanceStatus.toLowerCase() : "present"),
-        remarks,
-        markedAt: markedAt || new Date().toISOString(),
-        markedBy,
-        dayType: dayType || "WORKING",
-        attendanceStatus:
-          attendanceStatus || (status ? status.toUpperCase() : "PRESENT"),
-        leaveType: leaveType || null,
-        source: source || "MANUAL",
-        holidayId: holidayId || null,
-        verificationStatus: verificationStatus || "VERIFIED",
-        verifiedBy: verifiedBy || null,
-        verifiedAt: verifiedAt || null,
-        rejectionReason: rejectionReason || null,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "createAttendance",
+          userId,
+          batchId,
+          tradeId,
+          date: formattedDate,
+          status:
+            status ||
+            (attendanceStatus ? attendanceStatus.toLowerCase() : "present"),
+          remarks,
+          markedAt: markedAt || new Date().toISOString(),
+          markedBy,
+          dayType: dayType || "WORKING",
+          attendanceStatus:
+            attendanceStatus || (status ? status.toUpperCase() : "PRESENT"),
+          leaveType: leaveType || null,
+          source: source || "MANUAL",
+          holidayId: holidayId || null,
+          verificationStatus: verificationStatus || "VERIFIED",
+          verifiedBy: verifiedBy || null,
+          verifiedAt: verifiedAt || null,
+          rejectionReason: rejectionReason || null,
+          skipStats,
+        },
+        "Failed to create attendance",
       );
-
-      const resData = JSON.parse(response.responseBody || "{}");
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to create attendance");
-      }
-
-      return resData.data;
     } catch (error) {
       throw error;
     }
@@ -347,28 +351,15 @@ class NewAttendanceService {
       return { success: true, count: 0 };
     }
     try {
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "verifyAttendanceRequests",
-        requests,
-        teacherId,
-        batchId,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "verifyAttendanceRequests",
+          requests,
+          teacherId,
+          batchId,
+        },
+        "Failed to verify attendance requests",
       );
-
-      const resData = JSON.parse(response.responseBody || "{}");
-      if (!resData.success) {
-        throw new Error(
-          resData.error || "Failed to verify attendance requests",
-        );
-      }
-
-      return resData.data;
     } catch (error) {
       console.error("Error verifying attendance requests:", error);
       throw error;
@@ -384,26 +375,13 @@ class NewAttendanceService {
             date: this.formatDate(record?.date),
           }))
         : [];
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "createMultipleAttendance",
-        attendanceRecords: normalizedRecords,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "createMultipleAttendance",
+          attendanceRecords: normalizedRecords,
+        },
+        "Failed to create multiple attendance",
       );
-
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(
-          resData.error || "Failed to create multiple attendance",
-        );
-      }
-
-      return resData.data;
     } catch (error) {
       throw error;
     }
@@ -437,25 +415,14 @@ class NewAttendanceService {
         updates.markedAt = new Date().toISOString();
       }
 
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "updateAttendance",
-        documentId,
-        updates,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "updateAttendance",
+          documentId,
+          updates,
+        },
+        "Failed to update attendance",
       );
-
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to update attendance");
-      }
-
-      return resData.data;
     } catch (error) {
       throw error;
     }
@@ -477,23 +444,14 @@ class NewAttendanceService {
   // Delete attendance record
   async deleteAttendance(documentId) {
     try {
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "deleteAttendance",
-        documentId,
-        documentIds: [documentId],
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      await this._invokeUserManage(
+        {
+          action: "deleteAttendance",
+          documentId,
+          documentIds: [documentId],
+        },
+        "Failed to delete attendance",
       );
-
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to delete attendance");
-      }
 
       return documentId;
     } catch (error) {
@@ -507,26 +465,15 @@ class NewAttendanceService {
         return []; // Nothing to delete, return empty array immediately
       }
 
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "deleteMultipleAttendance",
-        documentIds,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      const data = await this._invokeUserManage(
+        {
+          action: "deleteMultipleAttendance",
+          documentIds,
+        },
+        "Failed to delete multiple attendance",
       );
 
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(
-          resData.error || "Failed to delete multiple attendance",
-        );
-      }
-
-      return resData.data.deletedIds;
+      return data.deletedIds;
     } catch (error) {
       console.error("Error in deleteMultipleAttendance:", error);
       throw error;
@@ -540,30 +487,15 @@ class NewAttendanceService {
         throw new Error("Missing batchId or date to clear day attendance");
       }
       const formattedDate = this.formatDate(date);
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "clearDayAttendance",
-        batchId,
-        date: formattedDate,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "clearDayAttendance",
+          batchId,
+          date: formattedDate,
+        },
+        "Failed to clear day attendance",
+        "🔥 [SERVER DEBUG LOGS - clearDayAttendance]",
       );
-
-      const resData = JSON.parse(response.responseBody || "{}");
-      if (Array.isArray(resData.logs) && resData.logs.length > 0) {
-        console.group("🔥 [SERVER DEBUG LOGS - clearDayAttendance]");
-        resData.logs.forEach((l) => console.log(l));
-        console.groupEnd();
-      }
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to clear day attendance");
-      }
-
-      return resData.data;
     } catch (error) {
       console.error("clearDayAttendance error:", error);
       throw error;
@@ -1061,44 +993,45 @@ class NewAttendanceService {
         };
       }
 
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "markBatchAttendance",
+      return await runMarkBatchWithReconciliation({
         batchId,
-        date: formattedDate,
+        formattedDate,
         attendanceData,
+        invokeMarkBatch: (chunk) =>
+          this._invokeUserManage(
+            {
+              action: "markBatchAttendance",
+              batchId,
+              date: formattedDate,
+              attendanceData: chunk,
+            },
+            "Failed to mark batch attendance",
+            "🔥 [SERVER DEBUG LOGS - markBatchAttendance]",
+          ),
+        invokeCreateAttendance: (record, skipStats = true) =>
+          this.createAttendance(record, skipStats),
+        getBatchAttendanceByDate: (bId, d) =>
+          this.getBatchAttendanceByDate(bId, d),
+        recalculateMonthlyStats: (bId, ym) =>
+          this._invokeUserManage(
+            {
+              action: "recalculateMonthlyStats",
+              batchId: bId,
+              yearMonth: ym,
+            },
+            "Failed to recalculate monthly stats",
+          ),
       });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
-      );
-
-      let resData = {};
-      try {
-        resData = JSON.parse(response.responseBody || "{}");
-      } catch (parseErr) {
-        console.error("markBatchAttendance execution raw response:", response);
-        throw new Error(
-          `Cloud execution failed with status: ${response.status || "unknown"}`,
-        );
-      }
-
-      if (Array.isArray(resData.logs) && resData.logs.length > 0) {
-        console.group("🔥 [SERVER DEBUG LOGS - markBatchAttendance]");
-        resData.logs.forEach((l) => console.log(l));
-        console.groupEnd();
-      }
-
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to mark batch attendance");
-      }
-
-      return resData.data;
     } catch (error) {
       console.error("markBatchAttendance error:", error);
-      throw new Error(`Failed to mark batch attendance: ${error.message}`);
+      const wrapped = new Error(`Failed to mark batch attendance: ${error.message}`);
+      if (Array.isArray(error?.reconciledDocs)) {
+        wrapped.reconciledDocs = error.reconciledDocs;
+      }
+      if (Array.isArray(error?.partialFailures)) {
+        wrapped.partialFailures = error.partialFailures;
+      }
+      throw wrapped;
     }
   }
 
@@ -1674,25 +1607,14 @@ class NewAttendanceService {
     if (!batchId || !yearMonth)
       return { hasDiscrepancies: false, mismatches: [], totalChecked: 0 };
     try {
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "verifyBatchMonthlyStats",
-        batchId,
-        yearMonth,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "verifyBatchMonthlyStats",
+          batchId,
+          yearMonth,
+        },
+        "Failed to verify monthly stats",
       );
-
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to verify monthly stats");
-      }
-
-      return resData.data;
     } catch (error) {
       console.error("[Stats Verifier] Error during verification check:", error);
       return {
@@ -1709,23 +1631,14 @@ class NewAttendanceService {
   async fixBatchMonthlyStats(batchId, yearMonth, mismatches = []) {
     if (!batchId || !yearMonth) return 0;
     try {
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "recalculateMonthlyStats",
-        batchId,
-        yearMonth,
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      await this._invokeUserManage(
+        {
+          action: "recalculateMonthlyStats",
+          batchId,
+          yearMonth,
+        },
+        "Failed to recalculate monthly stats",
       );
-
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(resData.error || "Failed to recalculate monthly stats");
-      }
 
       return mismatches.length || 18;
     } catch (error) {
@@ -1985,25 +1898,12 @@ class NewAttendanceService {
    */
   async triggerBulkMonthlyStatsMigration() {
     try {
-      const functions = appwriteService.getFunctions();
-      const payload = JSON.stringify({
-        action: "migrateMonthlyStats",
-      });
-
-      const response = await functions.createExecution(
-        conf.userManageFunctionId,
-        payload,
-        false,
+      return await this._invokeUserManage(
+        {
+          action: "migrateMonthlyStats",
+        },
+        "Failed bulk migration of monthly stats",
       );
-
-      const resData = JSON.parse(response.responseBody);
-      if (!resData.success) {
-        throw new Error(
-          resData.error || "Failed bulk migration of monthly stats",
-        );
-      }
-
-      return resData.data;
     } catch (error) {
       console.error(
         "[newAttendanceService] Error triggering bulk monthly stats migration:",

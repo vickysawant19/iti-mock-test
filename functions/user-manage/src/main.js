@@ -1,5 +1,5 @@
 import { Client, Users, TablesDB, Query } from 'node-appwrite';
-import { validateAppwriteKey } from './utils.js';
+import { validateAppwriteKey, wrapClientWithTimeoutAndRetry } from './utils.js';
 import { handleUserAction } from './userActions.js';
 import { handleAttendanceAction } from './attendanceActions.js';
 import { handleBatchAction } from './batchActions.js';
@@ -40,6 +40,8 @@ export default async ({ req, res, log, error }) => {
       .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
       .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
       .setKey(req.headers['x-appwrite-key']);
+
+    wrapClientWithTimeoutAndRetry(client, { timeoutMs: 5500, maxAttempts: 2 });
 
     const tablesDB = new TablesDB(client);
 

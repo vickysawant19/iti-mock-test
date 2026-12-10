@@ -27,6 +27,11 @@ import {
 } from '../functions/user-manage/src/idempotencyUtils.js';
 import BatchMemberRepository from '../functions/user-manage/src/repositories/batchMemberRepository.js';
 import { bulkUpdateMonthlyAttendanceStats } from '../functions/user-manage/src/statsHelper.js';
+import { wrapClientWithTimeoutAndRetry } from '../functions/user-manage/src/utils.js';
+import {
+  runMarkBatchWithReconciliation,
+  unwrapFunctionExecution,
+} from '../src/services/attendance/attendanceExecutionHelpers.js';
 
 const MockQuery = {
   equal: (field, values) => ({ type: 'equal', field, values }),
@@ -503,4 +508,207 @@ test('bulkUpdateMonthlyAttendanceStats reuses legacy/composite monthlyAttendance
   assert.equal(upsertedPayloads[0].$id, legacyStatId);
   assert.equal(upsertedPayloads[0].presentDays, 1);
   assert.equal(upsertedPayloads[0].workingDays, 1);
+});
+
+// ── 7. Attendance Execution Unwrap, Timeout Reconciliation & Client Timeout ─────
+
+test('unwrapFunctionExecution surfaces Appwrite execution timeout & HTTP errors cleanly', () => {
+  assert.throws(
+    () =>
+      unwrapFunctionExecution(
+        {
+          status: 'failed',
+          responseStatusCode: 500,
+          responseBody: '',
+          errors: 'Execution timed out.\n',
+        },
+        'Failed to mark batch attendance'
+      ),
+    (err) => {
+      assert.match(err.message, /Execution timed out/i);
+      assert.equal(err.statusCode, 500);
+      assert.equal(err.isExecutionTimeout, true);
+      assert.equal(err.isRecoverable, true);
+      return true;
+    }
+  );
+
+  assert.throws(
+    () =>
+      unwrapFunctionExecution(
+        {
+          status: 'completed',
+          responseStatusCode: 400,
+          responseBody: JSON.stringify({
+            success: false,
+            error: 'Only teachers or admins can mark batch attendance',
+          }),
+        },
+        'Failed to mark batch attendance'
+      ),
+    (err) => {
+      assert.equal(err.message, 'Only teachers or admins can mark batch attendance');
+      assert.equal(err.statusCode, 400);
+      assert.equal(err.isRecoverable, false);
+      return true;
+    }
+  );
+});
+
+test('runMarkBatchWithReconciliation reconciles already-saved DB rows after timeout', async () => {
+  let statsSyncCalls = 0;
+  let createCalls = 0;
+
+  const expectedItems = [
+    { userId: 'stu_1', status: 'present', dayType: 'WORKING', attendanceStatus: 'PRESENT' },
+    { userId: 'stu_2', status: 'absent', dayType: 'WORKING', attendanceStatus: 'ABSENT', remarks: null },
+  ];
+
+  const savedInDb = [
+    {
+      $id: 'row_stu_1',
+      userId: 'stu_1',
+      date: '2026-11-04',
+      status: 'present',
+      dayType: 'WORKING',
+      attendanceStatus: 'PRESENT',
+      leaveType: null,
+      remarks: '',
+      verificationStatus: 'VERIFIED',
+    },
+    {
+      $id: 'row_stu_2',
+      userId: 'stu_2',
+      date: '2026-11-04',
+      status: 'absent',
+      dayType: 'WORKING',
+      attendanceStatus: 'ABSENT',
+      leaveType: null,
+      remarks: null,
+      verificationStatus: 'VERIFIED',
+    },
+  ];
+
+  const result = await runMarkBatchWithReconciliation({
+    batchId: 'batch_1',
+    formattedDate: '2026-11-04',
+    attendanceData: expectedItems,
+    invokeMarkBatch: async () => {
+      const err = new Error('Execution timed out.');
+      err.statusCode = 500;
+      err.isRecoverable = true;
+      throw err;
+    },
+    invokeCreateAttendance: async () => {
+      createCalls++;
+      return null;
+    },
+    getBatchAttendanceByDate: async () => ({ documents: savedInDb, total: 2 }),
+    recalculateMonthlyStats: async (bId, ym) => {
+      assert.equal(bId, 'batch_1');
+      assert.equal(ym, '2026-11');
+      statsSyncCalls++;
+    },
+  });
+
+  assert.equal(result.reconciled, true);
+  assert.equal(result.success.length, 2);
+  assert.equal(createCalls, 0);
+  assert.equal(statsSyncCalls, 1);
+});
+
+test('runMarkBatchWithReconciliation falls back per-row for missing items and syncs stats', async () => {
+  let markCallCount = 0;
+  let statsSyncCalls = 0;
+  const createdRecords = [];
+
+  const expectedItems = [
+    { userId: 'stu_1', status: 'present', dayType: 'WORKING', attendanceStatus: 'PRESENT' },
+    { userId: 'stu_2', status: 'present', dayType: 'WORKING', attendanceStatus: 'PRESENT' },
+  ];
+
+  const dbDocs = [
+    {
+      $id: 'row_stu_1',
+      userId: 'stu_1',
+      date: '2026-11-05',
+      status: 'present',
+      dayType: 'WORKING',
+      attendanceStatus: 'PRESENT',
+      leaveType: null,
+      remarks: null,
+      verificationStatus: 'VERIFIED',
+    },
+  ];
+
+  const result = await runMarkBatchWithReconciliation({
+    batchId: 'batch_1',
+    formattedDate: '2026-11-05',
+    attendanceData: expectedItems,
+    invokeMarkBatch: async (items) => {
+      markCallCount++;
+      const err = new Error(`Execution timed out on ${items.length} items`);
+      err.statusCode = 500;
+      err.isRecoverable = true;
+      throw err;
+    },
+    invokeCreateAttendance: async (item, skipStats) => {
+      assert.equal(skipStats, true);
+      const saved = { ...item, $id: `row_${item.userId}`, verificationStatus: 'VERIFIED' };
+      createdRecords.push(saved);
+      dbDocs.push(saved);
+      return saved;
+    },
+    getBatchAttendanceByDate: async () => ({ documents: [...dbDocs], total: dbDocs.length }),
+    recalculateMonthlyStats: async () => {
+      statsSyncCalls++;
+    },
+    chunkSize: 1,
+  });
+
+  assert.equal(markCallCount, 2);
+  assert.equal(createdRecords.length, 1);
+  assert.equal(createdRecords[0].userId, 'stu_2');
+  assert.equal(statsSyncCalls, 1);
+  assert.equal(result.reconciled, true);
+  assert.equal(result.success.length, 2);
+});
+
+test('wrapClientWithTimeoutAndRetry aborts hung requests and retries idempotent operations', async () => {
+  let putCalls = 0;
+  let uniquePostCalls = 0;
+
+  const mockClient = {
+    async call(method, _url, _headers, params) {
+      if (method === 'PUT') {
+        putCalls++;
+        if (putCalls === 1) {
+          // Hang longer than timeoutMs to verify timeout + retry
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        return { rows: [{ $id: 'ok' }] };
+      }
+      if (method === 'POST' && params?.rowId === 'unique()') {
+        uniquePostCalls++;
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      return { ok: true };
+    },
+  };
+
+  wrapClientWithTimeoutAndRetry(mockClient, {
+    timeoutMs: 25,
+    maxAttempts: 2,
+    retryDelayMs: 5,
+  });
+
+  const putResult = await mockClient.call('PUT', 'https://example.test/rows', {}, {});
+  assert.equal(putCalls, 2);
+  assert.deepEqual(putResult, { rows: [{ $id: 'ok' }] });
+
+  await assert.rejects(
+    () => mockClient.call('POST', 'https://example.test/rows', {}, { rowId: 'unique()' }),
+    /timed out/i
+  );
+  assert.equal(uniquePostCalls, 1);
 });
