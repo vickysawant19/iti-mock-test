@@ -1,30 +1,10 @@
 /* eslint-disable react/prop-types */
-import React from "react";
-import {
-  Award,
-  Flame,
-  Target,
-  BookOpen,
-  Zap,
-  Trophy,
-} from "lucide-react";
+import { Award } from "lucide-react";
 import { BADGES } from "@/services/gamification/reward.service";
-
-const getBadgeIcon = (iconName) => {
-  switch (iconName) {
-    case "Flame": return <Flame className="w-6 h-6" />;
-    case "Target": return <Target className="w-6 h-6" />;
-    case "BookOpen": return <BookOpen className="w-6 h-6" />;
-    case "Zap": return <Zap className="w-6 h-6" />;
-    case "Trophy": return <Trophy className="w-6 h-6" />;
-    default: return <Award className="w-6 h-6" />;
-  }
-};
+import { BadgeIcon } from "./badgeIcons";
 
 export default function BadgesTab({
   achievements,
-  batchContext = {},
-  activeSettings = {},
 }) {
   return (
     <div className="space-y-5">
@@ -53,20 +33,20 @@ export default function BadgesTab({
                     : "bg-white/40 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-850 text-slate-400 dark:text-slate-500 opacity-65"
                 }`}
               >
-                <div className={`p-2 rounded-xl mb-2 ${
-                  isUnlocked ? "bg-gradient-to-br " + badge.color : "bg-slate-200/50 dark:bg-slate-800"
+                <div className={`p-2.5 rounded-xl mb-2 ${
+                  isUnlocked ? "bg-gradient-to-br " + badge.color : "bg-slate-200/60 dark:bg-slate-800 text-slate-400"
                 }`}>
-                  {getBadgeIcon(badge.icon)}
+                  <BadgeIcon name={badge.icon} className="w-6 h-6" />
                 </div>
-                <h4 className="text-[10px] font-black tracking-tight leading-tight">{badge.title}</h4>
-                <p className="text-[9px] text-slate-400 dark:text-slate-500 mt-0.5 max-w-[120px] leading-normal font-medium">
+                <h4 className="text-xs font-extrabold tracking-tight leading-tight">{badge.title}</h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[140px] leading-snug font-medium">
                   {badge.description}
                 </p>
                 
-                <span className={`text-[8px] font-black tracking-wider uppercase mt-2 px-1.5 py-0.5 rounded-full ${
+                <span className={`text-[10px] font-bold tracking-wider uppercase mt-2 px-2 py-0.5 rounded-full ${
                   isUnlocked
                     ? "bg-pink-500/20 text-pink-400 border border-pink-500/30"
-                    : "bg-slate-200 dark:bg-slate-800 text-slate-400"
+                    : "bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
                 }`}>
                   {isUnlocked ? "Unlocked" : "Locked"}
                 </span>

@@ -1,5 +1,4 @@
 /* eslint-disable react/prop-types */
-import React from "react";
 import { format } from "date-fns";
 import {
   TrendingUp,
@@ -18,7 +17,7 @@ const AccuracyGraph = ({ series = [] }) => {
   if (!series || series.length === 0) {
     return (
       <div className="h-48 flex flex-col items-center justify-center bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm rounded-3xl border border-white/30 dark:border-slate-800 p-5 text-slate-400 text-xs font-bold text-center">
-        <TrendingUp className="w-8 h-8 text-slate-350 dark:text-slate-700 mb-2 animate-bounce" />
+        <TrendingUp className="w-8 h-8 text-slate-400 dark:text-slate-700 mb-2 animate-bounce" />
         No test data available for accuracy mapping
       </div>
     );
@@ -195,7 +194,7 @@ const RecentBadgesRibbon = ({ achievements = [], badges = {} }) => {
             <div className={`p-2 rounded-xl bg-slate-200/50 dark:bg-slate-800`}>
               {getBadgeIconHelper(badge.icon)}
             </div>
-            <span className="text-[7px] font-black uppercase text-slate-400 dark:text-slate-500 mt-1.5 text-center truncate w-full max-w-[56px]">
+            <span className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 mt-1.5 text-center truncate w-full max-w-[64px]">
               {badge.title}
             </span>
           </div>
@@ -262,7 +261,7 @@ export default function AnalysisTab({
                   <div key={idx} className="flex items-center justify-between px-5 py-3 hover:bg-pink-50/20 dark:hover:bg-pink-900/5 transition-colors">
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-700 dark:text-slate-300 truncate">{test.tradeName || test.paperId}</p>
-                      <p className="text-[10px] text-slate-400 dark:text-slate-550 flex items-center gap-1 mt-0.5">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                         <Clock className="w-3.5 h-3.5 mr-1" />
                         {test.$createdAt ? format(new Date(test.$createdAt), "dd MMM yyyy") : "—"}
                       </p>
@@ -270,7 +269,7 @@ export default function AnalysisTab({
                     <span className={`text-xs font-extrabold tabular-nums ${
                       pct >= 75 ? "text-emerald-600 dark:text-emerald-400"
                       : pct >= 50 ? "text-amber-600 dark:text-amber-400"
-                      : "text-red-650 dark:text-red-400"
+                      : "text-rose-600 dark:text-red-400"
                     }`}>
                       {pct}%
                     </span>

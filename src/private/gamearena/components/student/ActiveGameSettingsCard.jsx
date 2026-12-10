@@ -1,4 +1,4 @@
-import React from "react";
+/* eslint-disable react/prop-types */
 import { Gamepad2, Layers, Flame, Coins, Tag, BookOpen, CheckCircle2 } from "lucide-react";
 
 export default function ActiveGameSettingsCard({
@@ -160,7 +160,7 @@ export default function ActiveGameSettingsCard({
                     key={idx}
                     className="flex items-center gap-2 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/80 text-indigo-900 dark:text-indigo-200 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-2xs transition-all hover:bg-indigo-100 dark:hover:bg-indigo-900/80"
                   >
-                    <span className="w-4.5 h-4.5 rounded-full bg-indigo-200 dark:bg-indigo-800 text-indigo-800 dark:text-indigo-200 text-[10px] font-bold flex items-center justify-center shrink-0">
+                    <span className="w-5 h-5 rounded-full bg-indigo-200 dark:bg-indigo-800 text-indigo-800 dark:text-indigo-200 text-[10px] font-bold flex items-center justify-center shrink-0">
                       {idx + 1}
                     </span>
                     <span className="leading-snug">{modName}</span>

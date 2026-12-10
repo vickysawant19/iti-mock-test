@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Trophy, ChevronRight, Coins, Target, Flame, Zap } from "lucide-react";
+import { ChevronRight, Coins, Target, Flame, Zap } from "lucide-react";
 import InteractiveAvatar from "@/components/components/InteractiveAvatar";
 import { COSMETIC_ITEMS, cosmeticsService } from "@/services/gamification/cosmetics.service";
 
@@ -68,7 +68,7 @@ export default function LeaderboardTab({
                 <p className="text-xs font-black text-slate-800 dark:text-white max-w-[85px] truncate text-center">
                   {gamifiedLeaderboard[0].userName}
                 </p>
-                <div className="w-24 sm:w-28 bg-gradient-to-b from-yellow-450 to-amber-500 dark:from-yellow-600 dark:to-amber-900 rounded-t-2xl h-[clamp(6rem,16vw,8rem)] flex flex-col items-center justify-center mt-2 shadow-2xl relative overflow-hidden">
+                <div className="w-24 sm:w-28 bg-gradient-to-b from-yellow-400 to-amber-500 dark:from-yellow-600 dark:to-amber-900 rounded-t-2xl h-[clamp(6rem,16vw,8rem)] flex flex-col items-center justify-center mt-2 shadow-2xl relative overflow-hidden">
                   <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent animate-pulse" />
                   <span className="text-3xl font-black text-slate-900 dark:text-yellow-100">1</span>
                   <span className="text-[10px] font-black text-slate-800 dark:text-yellow-200">{gamifiedLeaderboard[0].xp} XP</span>
@@ -109,14 +109,14 @@ export default function LeaderboardTab({
       <div className="hidden md:block overflow-x-auto bg-white/40 dark:bg-slate-900/40 backdrop-blur-xl border border-slate-200/50 dark:border-slate-800/50 rounded-[24px] shadow-sm">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-150/40 dark:border-slate-800/40 text-[10px] font-black text-slate-450 dark:text-slate-500 uppercase tracking-widest">
+            <tr className="border-b border-slate-200/60 dark:border-slate-800/60 text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">
               <th className="py-4 px-5 w-16 text-center">Rank</th>
               <th className="py-4 px-5">Student</th>
               <th className="py-4 px-5 text-center">Level</th>
               <th className="py-4 px-5 text-center">XP</th>
               <th className="py-4 px-5 text-center">Coins</th>
               <th className="py-4 px-5 text-center">Streak</th>
-              <th className="py-4 px-5 text-center">Today's Solved</th>
+              <th className="py-4 px-5 text-center">Today&apos;s Solved</th>
               <th className="py-4 px-5 text-center">All-Time Solved</th>
             </tr>
           </thead>
@@ -134,7 +134,7 @@ export default function LeaderboardTab({
               // Define specialized rankings theme
               let rowBg = isMe
                 ? "bg-pink-500/5 hover:bg-pink-500/10 dark:bg-pink-900/10 dark:hover:bg-pink-900/15"
-                : "hover:bg-slate-100/40 dark:hover:bg-slate-805/20";
+                : "hover:bg-slate-100/50 dark:hover:bg-slate-800/30";
               let rankBadgeBg = "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400";
               let rankIcon = null;
 
@@ -143,9 +143,9 @@ export default function LeaderboardTab({
                 rankBadgeBg = "bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-black";
                 rankIcon = <span className="text-yellow-500">👑</span>;
               } else if (entry.rank === 2) {
-                if (!isMe) rowBg = "bg-slate-100/15 hover:bg-slate-150/20 dark:bg-slate-700/5 dark:hover:bg-slate-700/10";
+                if (!isMe) rowBg = "bg-slate-100/40 hover:bg-slate-200/40 dark:bg-slate-700/10 dark:hover:bg-slate-700/20";
                 rankBadgeBg = "bg-gradient-to-r from-slate-300 to-slate-400 text-slate-950 font-black";
-                rankIcon = <span className="text-slate-450">🥈</span>;
+                rankIcon = <span className="text-slate-400">🥈</span>;
               } else if (entry.rank === 3) {
                 if (!isMe) rowBg = "bg-orange-500/5 hover:bg-orange-500/10 dark:bg-orange-500/5 dark:hover:bg-orange-500/10";
                 rankBadgeBg = "bg-gradient-to-r from-orange-400 to-amber-600 text-white font-black";
@@ -192,7 +192,7 @@ export default function LeaderboardTab({
                           lastseen={entry.lastseen}
                           showStatus={true}
                           statusSize="xs"
-                          className="h-8.5 w-8.5 rounded-full ring-2 ring-slate-150 dark:ring-slate-800/80 shadow-sm"
+                          className="h-9 w-9 rounded-full ring-2 ring-slate-200 dark:ring-slate-800 shadow-sm"
                         />
                         {entryFrame && (
                           <div className={`absolute inset-[-3px] rounded-full pointer-events-none z-20 ${
@@ -207,10 +207,10 @@ export default function LeaderboardTab({
                       </div>
                       <div className="min-w-0">
                         <div className={`px-2.5 py-0.5 rounded-lg ${nameStripBg} ${nameStripBorder} flex items-center gap-1.5 w-fit max-w-full`}>
-                          <p className="text-xs sm:text-sm font-black text-slate-855 dark:text-white truncate flex items-center gap-1.5">
+                          <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate flex items-center gap-1.5">
                             {entry.userName}
                             {isMe && (
-                              <span className="text-[7px] font-extrabold bg-pink-500 text-white px-1 py-0.2 rounded-full uppercase">
+                              <span className="text-[9px] font-extrabold bg-pink-500 text-white px-1.5 py-0.5 rounded-full uppercase">
                                 You
                               </span>
                             )}
@@ -219,7 +219,7 @@ export default function LeaderboardTab({
                         </div>
                         {entryTitle && (
                           <div className="mt-1 px-1">
-                            <span className="text-[7.5px] font-black bg-yellow-500/20 text-yellow-600 dark:text-yellow-450 border border-yellow-500/30 px-1.5 py-0.2 rounded uppercase tracking-wider">
+                            <span className="text-[9px] font-black bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 border border-yellow-500/30 px-1.5 py-0.5 rounded uppercase tracking-wider">
                               {COSMETIC_ITEMS.find((i) => i.id === entryTitle)?.value}
                             </span>
                           </div>
@@ -239,7 +239,7 @@ export default function LeaderboardTab({
                   <td className="py-3 px-5 text-center">
                     <div className="flex items-center justify-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-pink-500" />
-                      <span className="text-xs font-black text-slate-850 dark:text-slate-100">{entry.xp}</span>
+                      <span className="text-xs font-black text-slate-900 dark:text-slate-100">{entry.xp}</span>
                     </div>
                   </td>
 
@@ -247,18 +247,18 @@ export default function LeaderboardTab({
                   <td className="py-3 px-5 text-center">
                     <div className="flex items-center justify-center gap-1.5">
                       <Coins className="w-3.5 h-3.5 text-amber-500" />
-                      <span className="text-xs font-black text-slate-855 dark:text-slate-100">{entry.coins || 0}</span>
+                      <span className="text-xs font-black text-slate-900 dark:text-slate-100">{entry.coins || 0}</span>
                     </div>
                   </td>
 
                   {/* Streak */}
                   <td className="py-3 px-5 text-center">
                     <div className="flex flex-col items-center justify-center">
-                      <div className="flex items-center gap-1 text-xs font-black text-orange-600 dark:text-orange-450 leading-none">
+                      <div className="flex items-center gap-1 text-xs font-black text-orange-600 dark:text-orange-400 leading-none">
                         <Flame className="w-3.5 h-3.5" />
                         <span>{entry.currentStreak || 0}d</span>
                       </div>
-                      <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 mt-1 uppercase tracking-wider">
+                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-1 uppercase tracking-wider">
                         Best: {entry.maxStreak || entry.currentStreak}d
                       </span>
                     </div>
@@ -267,10 +267,10 @@ export default function LeaderboardTab({
                   {/* Today's Solved */}
                   <td className="py-3 px-5 text-center">
                     <div className="flex flex-col items-center justify-center">
-                      <span className="text-xs font-black text-slate-850 dark:text-white leading-none">
-                        {entry.dailyWins || 0} <span className="text-[9px] text-slate-450 font-bold">/ {entry.dailyQuestionsAttempted || 0}</span>
+                      <span className="text-xs font-black text-slate-900 dark:text-white leading-none">
+                        {entry.dailyWins || 0} <span className="text-[10px] text-slate-500 font-bold">/ {entry.dailyQuestionsAttempted || 0}</span>
                       </span>
-                      <span className="text-[9.5px] font-extrabold text-pink-500 mt-1">
+                      <span className="text-[10px] font-extrabold text-pink-500 mt-1">
                         {entry.dailyQuestionsAttempted > 0 ? `${dailyAccuracy}% Acc` : "—"}
                       </span>
                     </div>
@@ -279,10 +279,10 @@ export default function LeaderboardTab({
                   {/* All-Time Solved */}
                   <td className="py-3 px-5 text-center">
                     <div className="flex flex-col items-center justify-center">
-                      <span className="text-xs font-black text-slate-855 dark:text-white leading-none">
-                        {entry.wins || 0} <span className="text-[9px] text-slate-450 font-bold">/ {entry.questionsAttempted || 0}</span>
+                      <span className="text-xs font-black text-slate-900 dark:text-white leading-none">
+                        {entry.wins || 0} <span className="text-[10px] text-slate-500 font-bold">/ {entry.questionsAttempted || 0}</span>
                       </span>
-                      <span className="text-[9.5px] font-extrabold text-purple-500 mt-1">
+                      <span className="text-[10px] font-extrabold text-purple-500 mt-1">
                         {entry.accuracy || 0}% Acc
                       </span>
                     </div>
@@ -346,15 +346,15 @@ export default function LeaderboardTab({
                   <div className="flex items-center gap-3">
                     {/* Rank Visualizer */}
                     {entry.rank === 1 ? (
-                      <span className="w-5 h-5 flex items-center justify-center rounded-full bg-yellow-500/15 dark:bg-yellow-500/20 border border-yellow-500/35 text-yellow-600 dark:text-yellow-450 text-[10px] font-black shrink-0">
+                      <span className="w-6 h-6 flex items-center justify-center rounded-full bg-yellow-500/20 border border-yellow-500/40 text-yellow-600 dark:text-yellow-400 text-xs font-black shrink-0">
                         1
                       </span>
                     ) : entry.rank === 2 ? (
-                      <span className="w-5 h-5 flex items-center justify-center rounded-full bg-slate-300/20 dark:bg-slate-400/25 border border-slate-350 dark:border-slate-600/45 text-slate-600 dark:text-slate-300 text-[10px] font-black shrink-0">
+                      <span className="w-6 h-6 flex items-center justify-center rounded-full bg-slate-300/30 dark:bg-slate-400/25 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-black shrink-0">
                         2
                       </span>
                     ) : entry.rank === 3 ? (
-                      <span className="w-5 h-5 flex items-center justify-center rounded-full bg-amber-600/15 dark:bg-amber-600/20 border border-amber-600/35 text-amber-700 dark:text-amber-455 text-[10px] font-black shrink-0">
+                      <span className="w-6 h-6 flex items-center justify-center rounded-full bg-amber-600/20 border border-amber-600/40 text-amber-700 dark:text-amber-400 text-xs font-black shrink-0">
                         3
                       </span>
                     ) : (
@@ -373,7 +373,7 @@ export default function LeaderboardTab({
                         lastseen={entry.lastseen}
                         showStatus={true}
                         statusSize="xs"
-                        className="h-8.5 w-8.5 rounded-full ring-2 ring-slate-150 dark:ring-slate-800/80 shadow-sm animate-in zoom-in-95 duration-200"
+                        className="h-9 w-9 rounded-full ring-2 ring-slate-200 dark:ring-slate-800 shadow-sm animate-in zoom-in-95 duration-200"
                       />
                       {entryFrame && (
                         <div className={`absolute inset-[-3px] rounded-full pointer-events-none z-20 ${
@@ -388,16 +388,16 @@ export default function LeaderboardTab({
                         <p className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5 flex-wrap">
                           {entry.userName}
                           {isMe && (
-                            <span className="text-[7px] font-extrabold bg-pink-500 text-white px-1 py-0.2 rounded-full uppercase scale-90">
+                            <span className="text-[9px] font-extrabold bg-pink-500 text-white px-1.5 py-0.5 rounded-full uppercase">
                               You
                             </span>
                           )}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 text-[9px] text-slate-450 dark:text-slate-400 font-bold mt-1 px-1">
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-1 px-1">
                         <span>LVL {entry.level}</span>
                         {entryTitle && (
-                          <span className="text-[7px] font-black bg-yellow-500/20 text-yellow-600 dark:text-yellow-400 border border-yellow-500/30 px-1 py-0.2 rounded uppercase tracking-wider scale-95">
+                          <span className="text-[9px] font-black bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 border border-yellow-500/30 px-1.5 py-0.5 rounded uppercase tracking-wider">
                             {COSMETIC_ITEMS.find((i) => i.id === entryTitle)?.value}
                           </span>
                         )}
@@ -417,10 +417,10 @@ export default function LeaderboardTab({
                       <Zap className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <p className="text-[11px] sm:text-xs font-black text-slate-850 dark:text-slate-100 leading-none">
+                      <p className="text-xs font-black text-slate-900 dark:text-slate-100 leading-none">
                         {entry.xp}
                       </p>
-                      <p className="text-[8px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
+                      <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
                         XP
                       </p>
                     </div>
@@ -428,14 +428,14 @@ export default function LeaderboardTab({
 
                   {/* Coins Column */}
                   <div className="flex items-center gap-1.5 min-w-[50px]">
-                    <div className="p-1 bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-455 rounded-lg shrink-0">
+                    <div className="p-1.5 bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 rounded-lg shrink-0">
                       <Coins className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <p className="text-[11px] sm:text-xs font-black text-slate-850 dark:text-slate-100 leading-none">
+                      <p className="text-xs font-black text-slate-900 dark:text-slate-100 leading-none">
                         {entry.coins || 0}
                       </p>
-                      <p className="text-[8px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
+                      <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
                         Coins
                       </p>
                     </div>
@@ -443,14 +443,14 @@ export default function LeaderboardTab({
 
                   {/* MCQs Column */}
                   <div className="flex items-center gap-1.5 min-w-[70px]">
-                    <div className="p-1 bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-455 rounded-lg shrink-0">
+                    <div className="p-1.5 bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-lg shrink-0">
                       <Target className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <p className="text-[11px] sm:text-xs font-black text-slate-850 dark:text-slate-100 leading-none">
-                        {entry.wins} <span className="text-[9px] font-normal text-slate-400">/{entry.questionsAttempted || 0}</span>
+                      <p className="text-xs font-black text-slate-900 dark:text-slate-100 leading-none">
+                        {entry.wins} <span className="text-[10px] font-normal text-slate-400">/{entry.questionsAttempted || 0}</span>
                       </p>
-                      <p className="text-[8px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
+                      <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
                         MCQs
                       </p>
                     </div>
@@ -458,14 +458,14 @@ export default function LeaderboardTab({
 
                   {/* Streak Column */}
                   <div className="flex items-center gap-1.5 min-w-[55px]">
-                    <div className="p-1 bg-orange-500/10 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-lg shrink-0">
+                    <div className="p-1.5 bg-orange-500/10 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-lg shrink-0">
                       <Flame className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <p className="text-[11px] sm:text-xs font-black text-orange-600 dark:text-orange-455 leading-none">
+                      <p className="text-xs font-black text-orange-600 dark:text-orange-400 leading-none">
                         {entry.currentStreak || 0}d
                       </p>
-                      <p className="text-[8px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
+                      <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider">
                         Streak
                       </p>
                     </div>
@@ -493,54 +493,54 @@ export default function LeaderboardTab({
                         : 0;
                       const levelProgress = entry.xp % 100;
                       return (
-                        <div className="px-4 pb-4 pt-3 bg-slate-50/20 dark:bg-slate-900/10 border-t border-slate-205/50 dark:border-slate-800/50 grid grid-cols-2 sm:grid-cols-4 gap-3.5 select-none">
+                        <div className="px-4 pb-4 pt-3 bg-slate-50/40 dark:bg-slate-900/20 border-t border-slate-200/70 dark:border-slate-800/50 grid grid-cols-2 sm:grid-cols-4 gap-3 select-none">
 
                           {/* Card 1: Today's Solved */}
-                          <div className="bg-white/50 dark:bg-slate-950/40 p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 text-center">
-                            <p className="text-[10px] font-black text-slate-450 dark:text-slate-500 uppercase tracking-wider">Today's Solved</p>
-                            <p className="text-base font-black text-slate-800 dark:text-white mt-1.5 leading-none">
+                          <div className="bg-white/70 dark:bg-slate-950/50 p-3.5 rounded-xl border border-slate-200/70 dark:border-slate-800/70 text-center">
+                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Today&apos;s Solved</p>
+                            <p className="text-base font-black text-slate-900 dark:text-white mt-1.5 leading-none">
                               {entry.dailyWins || 0} <span className="text-xs text-slate-400 dark:text-slate-500 font-bold">/ {entry.dailyQuestionsAttempted || 0}</span>
                             </p>
-                            <p className="text-[10.5px] font-extrabold text-pink-500 mt-2">
+                            <p className="text-[11px] font-extrabold text-pink-500 mt-2">
                               {entry.dailyQuestionsAttempted > 0 ? `${dailyAccuracy}% Acc` : "—"}
                             </p>
                           </div>
 
                           {/* Card 2: All-Time Solved */}
-                          <div className="bg-white/50 dark:bg-slate-900/40 p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 text-center">
-                            <p className="text-[10px] font-black text-slate-450 dark:text-slate-500 uppercase tracking-wider">All-Time Solved</p>
-                            <p className="text-base font-black text-slate-800 dark:text-white mt-1.5 leading-none">
+                          <div className="bg-white/70 dark:bg-slate-950/50 p-3.5 rounded-xl border border-slate-200/70 dark:border-slate-800/70 text-center">
+                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">All-Time Solved</p>
+                            <p className="text-base font-black text-slate-900 dark:text-white mt-1.5 leading-none">
                               {entry.wins || 0} <span className="text-xs text-slate-400 dark:text-slate-500 font-bold">/ {entry.questionsAttempted || 0}</span>
                             </p>
-                            <p className="text-[10.5px] font-extrabold text-purple-500 mt-2">
+                            <p className="text-[11px] font-extrabold text-purple-500 mt-2">
                               {entry.accuracy || 0}% Acc
                             </p>
                           </div>
 
                           {/* Card 3: Current Level */}
-                          <div className="bg-white/50 dark:bg-slate-950/40 p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 text-center">
-                            <p className="text-[10px] font-black text-slate-450 dark:text-slate-500 uppercase tracking-wider">Current Level</p>
-                            <p className="text-base font-black text-slate-800 dark:text-white mt-1.5 leading-none">
+                          <div className="bg-white/70 dark:bg-slate-950/50 p-3.5 rounded-xl border border-slate-200/70 dark:border-slate-800/70 text-center">
+                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Current Level</p>
+                            <p className="text-base font-black text-slate-900 dark:text-white mt-1.5 leading-none">
                               LVL {entry.level}
                             </p>
-                            <div className="w-full bg-slate-200 dark:bg-slate-850 rounded-full h-1 mt-2.5 overflow-hidden">
+                            <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 mt-2.5 overflow-hidden">
                               <div
-                                  className="h-full rounded-full bg-gradient-to-r from-yellow-450 to-amber-500"
-                                  style={{ width: `${levelProgress}%` }}
+                                className="h-full rounded-full bg-gradient-to-r from-yellow-400 to-amber-500"
+                                style={{ width: `${levelProgress}%` }}
                               />
                             </div>
-                            <p className="text-[8px] text-slate-450 dark:text-slate-500 font-bold mt-1 text-right">{levelProgress}/100 XP</p>
+                            <p className="text-[10px] text-slate-500 font-bold mt-1 text-right">{levelProgress}/100 XP</p>
                           </div>
 
                           {/* Card 4: Streak */}
-                          <div className="bg-white/50 dark:bg-slate-950/40 p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 text-center flex flex-col justify-between">
+                          <div className="bg-white/70 dark:bg-slate-950/50 p-3.5 rounded-xl border border-slate-200/70 dark:border-slate-800/70 text-center flex flex-col justify-between">
                             <div>
-                              <p className="text-[10px] font-black text-slate-450 dark:text-slate-500 uppercase tracking-wider">Streak</p>
+                              <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Streak</p>
                               <p className="text-base font-black text-orange-500 mt-1.5 flex items-center justify-center gap-1 leading-none">
-                                🔥 {entry.currentStreak || 0}d
+                                <Flame className="w-4 h-4 fill-orange-500" /> {entry.currentStreak || 0}d
                               </p>
                             </div>
-                            <p className="text-[9px] text-slate-400 dark:text-slate-500 font-extrabold mt-2">Best: {entry.maxStreak || entry.currentStreak}d</p>
+                            <p className="text-[10px] text-slate-500 font-bold mt-2">Best: {entry.maxStreak || entry.currentStreak}d</p>
                           </div>
 
                         </div>

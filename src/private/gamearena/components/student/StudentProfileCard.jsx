@@ -1,5 +1,4 @@
 /* eslint-disable react/prop-types */
-import React from "react";
 import {
   Calendar,
   Zap,
@@ -149,7 +148,7 @@ export default function StudentProfileCard({
           {/* Left: Player Avatar (Circular) */}
           <div className="relative shrink-0 animate-breath">
             <div className="absolute inset-0 bg-[#4D8CFF]/25 rounded-full blur-sm pointer-events-none" />
-            <Avatar className="h-12 w-12 sm:h-18 sm:w-18 lg:h-20 lg:w-20 border-2 border-white rounded-full shadow-[0_0_12px_rgba(255,46,166,0.35)] relative z-10">
+            <Avatar className="h-14 w-14 sm:h-16 sm:w-16 lg:h-20 lg:w-20 border-2 border-white rounded-full shadow-[0_0_12px_rgba(255,46,166,0.35)] relative z-10">
               <AvatarImage src={fixProfileImage(profile?.profileImage)} className="object-cover" />
               <AvatarFallback className="text-xl sm:text-2xl font-black bg-gradient-to-br from-[#FF2EA6] to-[#A020F0] text-white rounded-full">
                 {profile?.userName?.charAt(0) || "U"}
@@ -170,22 +169,22 @@ export default function StudentProfileCard({
                 {profile?.userName || "RAKESH RAMA TARI"}
               </h2>
               {equippedTitle && (
-                <span className="text-[7px] sm:text-[9px] font-black bg-yellow-500/35 text-yellow-355 border border-yellow-500/30 px-1 sm:px-2 py-0.5 rounded uppercase tracking-wider">
+                <span className="text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35 px-2 py-0.5 rounded-md uppercase tracking-wider">
                   {COSMETIC_ITEMS.find((i) => i.id === equippedTitle)?.value}
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap gap-1 sm:gap-2 items-center mt-1 sm:mt-1.5">
+            <div className="flex flex-wrap gap-1.5 sm:gap-2 items-center mt-1.5">
               {batchContext.batchName && (
-                <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-0.5 sm:py-1.5 bg-slate-200/50 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 rounded-full text-[8px] sm:text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-inner">
-                  <Calendar className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-pink-500 shrink-0" />
-                  <span className="truncate max-w-[90px] sm:max-w-[150px]">{batchContext.batchName}</span>
+                <div className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 bg-slate-200/70 dark:bg-white/10 border border-slate-300/60 dark:border-white/10 rounded-full text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-pink-500 shrink-0" />
+                  <span className="truncate max-w-[110px] sm:max-w-[160px]">{batchContext.batchName}</span>
                 </div>
               )}
               {batchContext.tradeName && (
-                <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-0.5 sm:py-1.5 bg-slate-200/50 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 rounded-full text-[8px] sm:text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-inner">
-                  <Wrench className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-purple-400 shrink-0" />
-                  <span className="truncate max-w-[90px] sm:max-w-[150px]">{batchContext.tradeName}</span>
+                <div className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 bg-slate-200/70 dark:bg-white/10 border border-slate-300/60 dark:border-white/10 rounded-full text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <Wrench className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
+                  <span className="truncate max-w-[110px] sm:max-w-[160px]">{batchContext.tradeName}</span>
                 </div>
               )}
             </div>
@@ -200,52 +199,47 @@ export default function StudentProfileCard({
         )}
       </div>
 
-      {/* Bottom Section: strictly horizontal 4-column metric panels */}
+      {/* Bottom Section: responsive metric grid */}
       {stats && (
-        <div className="w-full bg-slate-100/50 dark:bg-[#18113c]/50 border border-slate-200 dark:border-white/10 rounded-[16px] sm:rounded-[20px] p-2.5 sm:p-5 flex flex-row divide-x divide-slate-250/70 dark:divide-white/10 gap-0 relative z-10 mt-3 sm:mt-4">
+        <div className="w-full bg-slate-100/75 dark:bg-[#18113c]/60 border border-slate-200 dark:border-white/10 rounded-2xl p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 relative z-10 mt-2">
           {/* Column 1: XP Progress */}
-          <div className="flex-1 flex flex-col justify-between pr-2 sm:pr-6 min-w-0">
-            <div className="flex justify-between items-center text-[7px] sm:text-[9px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 gap-1">
-              <span className="flex items-center gap-0.5 sm:gap-1.5 truncate">
-                <Zap className="w-3 h-3 sm:w-4 sm:h-4 text-pink-500 fill-pink-500/20 shrink-0" />
+          <div className="flex flex-col justify-between sm:pr-3 sm:border-r sm:border-slate-200/80 dark:sm:border-white/10 min-w-0">
+            <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 gap-1">
+              <span className="flex items-center gap-1 truncate">
+                <Zap className="w-3.5 h-3.5 text-pink-500 fill-pink-500/20 shrink-0" />
                 <span className="truncate">XP Progress</span>
               </span>
-              <span className="text-pink-600 dark:text-pink-400 font-extrabold text-[8px] sm:text-xs shrink-0">
-                <span className="text-xs sm:text-lg font-black text-pink-600 dark:text-pink-500">{stats.xp % 100}</span>
-                <span className="text-pink-600/80 dark:text-pink-500/80 text-[8px] sm:text-[10px]"> / 100</span>
-                <span className="text-slate-500 dark:text-slate-400 font-bold ml-0.5">XP</span>
+              <span className="text-pink-600 dark:text-pink-400 font-extrabold text-xs shrink-0">
+                {stats.xp % 100} / 100
               </span>
             </div>
-            
-            {/* Glowing XP Progress Bar */}
-            <div className="w-full bg-slate-200 dark:bg-slate-950/60 rounded-full h-1 sm:h-1.5 mt-1 sm:mt-2 relative p-[1px] overflow-hidden border border-slate-300 dark:border-slate-800/80">
-              <div 
-                className="bg-pink-500 h-full rounded-full transition-all duration-1000 ease-out relative shadow-[0_0_8px_rgba(255,46,166,0.5)]" 
-                style={{ width: `${(stats.xp % 100)}%` }}
-              >
-                {/* Shimmer light effect */}
-                <div className="absolute right-0 top-0 bottom-0 w-1 sm:w-2 bg-white/60 blur-[1px] rounded-full animate-pulse" />
-              </div>
+
+            <div className="w-full bg-slate-200 dark:bg-slate-950/70 rounded-full h-1.5 mt-1.5 relative overflow-hidden">
+              <div
+                className="bg-gradient-to-r from-pink-500 to-purple-500 h-full rounded-full transition-all duration-1000 ease-out"
+                style={{ width: `${stats.xp % 100}%` }}
+              />
             </div>
-            
-            <span className="text-[7px] sm:text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-1 sm:mt-1.5 block">
-              Level up in {100 - (stats.xp % 100)} XP
+
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-1 block">
+              {100 - (stats.xp % 100)} XP to next level
             </span>
           </div>
 
           {/* Column 2: Coins */}
-          <div className="flex-1 flex flex-col justify-between px-2 sm:px-6 min-w-0">
-            <div className="flex items-center gap-0.5 sm:gap-1.5 text-[7px] sm:text-[9px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-yellow-500 shrink-0" />
+          <div className="flex flex-col justify-between sm:px-3 sm:border-r sm:border-slate-200/80 dark:sm:border-white/10 min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               Coins
             </div>
-            <div className="flex items-center gap-1 sm:gap-2 mt-1 sm:mt-1.5">
-              <span className="text-xs sm:text-xl lg:text-2xl font-black text-slate-800 dark:text-white leading-none">
+            <div className="flex items-center gap-2 mt-1">
+              <span className="text-base sm:text-xl font-black text-slate-900 dark:text-white leading-none">
                 {stats?.coins || 0}
               </span>
-              <button 
+              <button
+                type="button"
                 onClick={onEarnCoins}
-                className="w-3.5 h-3.5 sm:w-5 sm:h-5 rounded-full bg-[#FFE58F] hover:bg-[#F6C453] text-[#23174B] flex items-center justify-center font-black text-[9px] sm:text-xs shadow-[0_2px_6px_rgba(246,196,83,0.3)] transition-all active:scale-90 cursor-pointer shrink-0"
+                className="w-5 h-5 rounded-full bg-amber-300 hover:bg-amber-400 text-slate-900 flex items-center justify-center font-black text-xs shadow-xs transition-all active:scale-90 cursor-pointer shrink-0"
                 title="Earn Coins"
               >
                 +
@@ -254,28 +248,29 @@ export default function StudentProfileCard({
           </div>
 
           {/* Column 3: Rank */}
-          <div className="flex-1 flex flex-col justify-between px-2 sm:px-6 min-w-0">
-            <div className="flex items-center gap-0.5 sm:gap-1.5 text-[7px] sm:text-[9px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-yellow-500 shrink-0" />
+          <div className="flex flex-col justify-between sm:px-3 sm:border-r sm:border-slate-200/80 dark:sm:border-white/10 min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Trophy className="w-3.5 h-3.5 text-yellow-500 shrink-0" />
               Rank
             </div>
-            <span className="text-xs sm:text-xl lg:text-2xl font-black text-slate-800 dark:text-white mt-1 sm:mt-1.5 leading-none">
+            <span className="text-base sm:text-xl font-black text-slate-900 dark:text-white mt-1 leading-none">
               {rankText}
             </span>
           </div>
 
           {/* Column 4: Lucky Spin */}
-          <div className="flex-1 flex flex-col justify-between pl-2 sm:pl-6 min-w-0">
-            <div className="flex items-center gap-0.5 sm:gap-1.5 text-[7px] sm:text-[9px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border border-white/20 bg-[conic-gradient(from_0deg,#ff3b30,#ffcc00,#4cd964,#5ac8fa,#5856d6,#ff3b30)] animate-spin shrink-0" style={{ animationDuration: '10s' }} />
+          <div className="flex flex-col justify-between sm:pl-3 min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="w-3.5 h-3.5 rounded-full border border-white/20 bg-[conic-gradient(from_0deg,#ff3b30,#ffcc00,#4cd964,#5ac8fa,#5856d6,#ff3b30)] animate-spin shrink-0" style={{ animationDuration: '10s' }} />
               Lucky Spin
             </div>
             <button
+              type="button"
               onClick={onLuckySpin}
-              className="flex items-center gap-0.5 sm:gap-1 text-xs sm:text-base font-extrabold text-slate-800 dark:text-white hover:text-pink-600 dark:hover:text-pink-400 transition-colors cursor-pointer group text-left w-fit"
+              className="flex items-center gap-1 text-sm sm:text-base font-extrabold text-slate-900 dark:text-white hover:text-pink-600 dark:hover:text-pink-400 transition-colors cursor-pointer group text-left w-fit mt-1"
             >
               <span>Spin</span>
-              <ChevronRight className="w-3 h-3 sm:w-4 sm:h-4 text-slate-450 group-hover:text-pink-450 group-hover:translate-x-0.5 transition-all shrink-0" />
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-pink-500 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
           </div>
         </div>

@@ -1,8 +1,9 @@
 /* eslint-disable react/prop-types */
-import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, Flame, Target, BookOpen, Zap, Trophy, Award } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+import { BadgeIcon } from "./badgeIcons";
 
 export default function CelebrationOverlays({
   showLevelUp,
@@ -10,16 +11,6 @@ export default function CelebrationOverlays({
   stats = {},
   unlockedBadges = [],
 }) {
-  const getBadgeIcon = (iconName) => {
-    switch (iconName) {
-      case "Flame": return <Flame className="w-6 h-6" />;
-      case "Target": return <Target className="w-6 h-6" />;
-      case "BookOpen": return <BookOpen className="w-6 h-6" />;
-      case "Zap": return <Zap className="w-6 h-6" />;
-      case "Trophy": return <Trophy className="w-6 h-6" />;
-      default: return <Award className="w-6 h-6" />;
-    }
-  };
 
   return (
     <>
@@ -62,7 +53,7 @@ export default function CelebrationOverlays({
             className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-sm bg-slate-900 border-2 border-pink-500 rounded-2xl p-4 shadow-2xl flex items-center gap-4 text-white"
           >
             <div className="p-3 bg-gradient-to-br from-pink-500 to-purple-600 rounded-xl">
-              {getBadgeIcon(unlockedBadges[0].icon)}
+              <BadgeIcon name={unlockedBadges[0].icon} className="w-6 h-6" />
             </div>
             <div>
               <p className="text-[10px] font-black text-pink-500 tracking-widest uppercase">New Badge Unlocked!</p>

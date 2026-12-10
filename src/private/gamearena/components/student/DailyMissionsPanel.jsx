@@ -3,7 +3,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Loader2, CheckCircle2, Circle, Zap, Coins, Star,
-  MessageSquare, Trophy, Flame, ChevronRight, RefreshCw
+  MessageSquare, Trophy, Flame, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -52,8 +52,8 @@ function MissionRow({ mission, onClaim, isClaiming }) {
             <p className={`text-xs font-bold leading-tight ${isClaimed ? "text-slate-400 dark:text-slate-500 line-through" : "text-slate-800 dark:text-slate-100"}`}>
               {mission.label}
             </p>
-            <span className={`shrink-0 text-[10px] font-black ${
-              isClaimed ? "text-slate-450 dark:text-slate-600" : isComplete ? "text-emerald-500 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"
+            <span className={`shrink-0 text-xs font-black ${
+              isClaimed ? "text-slate-400 dark:text-slate-600" : isComplete ? "text-emerald-500 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"
             }`}>
               {mission.progress || 0}/{mission.target}
             </span>
@@ -152,7 +152,6 @@ export default function DailyMissionsPanel({
   missions = [],
   isLoading = false,
   claimingId = null,
-  completedCount = 0,
   claimedCount = 0,
   totalCount = 0,
   allClaimed = false,
@@ -191,7 +190,7 @@ export default function DailyMissionsPanel({
         <button
           onClick={onRefresh}
           disabled={isLoading}
-          className="rounded-xl p-1.5 text-slate-500 hover:text-slate-750 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-all cursor-pointer"
+          className="rounded-xl p-1.5 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-all cursor-pointer"
           title="Refresh missions"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
@@ -218,7 +217,7 @@ export default function DailyMissionsPanel({
       {isLoading ? (
         <div className="flex items-center justify-center gap-2 py-10">
           <Loader2 className="h-5 w-5 animate-spin text-pink-500" />
-          <span className="text-xs text-slate-400 font-medium">Loading today's missions…</span>
+          <span className="text-xs text-slate-400 font-medium">Loading today&apos;s missions…</span>
         </div>
       ) : totalCount === 0 ? (
         <div className="py-8 text-center">

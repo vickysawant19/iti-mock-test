@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+/* eslint-disable react/prop-types */
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { 
   Coins, 
@@ -100,7 +101,7 @@ const CosmeticStoreTab = ({ stats, purchaseCosmetic, equipCosmetic, hideHeader =
       case "border":
         return (
           <div className={`w-full h-10 rounded-lg flex items-center justify-center p-[2px] ${item.value}`}>
-            <span className="text-[9px] font-black uppercase text-slate-350 tracking-wider">Border Preview</span>
+            <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Border Preview</span>
           </div>
         );
       default:
@@ -160,7 +161,7 @@ const CosmeticStoreTab = ({ stats, purchaseCosmetic, equipCosmetic, hideHeader =
               className={`relative flex items-center gap-2 py-3 px-1 cursor-pointer transition-all duration-200 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
                 isActive
                   ? "text-slate-900 dark:text-white"
-                  : "text-slate-500 dark:text-slate-450 hover:text-slate-800 dark:hover:text-slate-200"
+                  : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
               }`}
             >
               <Icon className={`w-4 h-4 ${isActive ? "text-pink-500" : "text-slate-400"}`} />
@@ -189,7 +190,7 @@ const CosmeticStoreTab = ({ stats, purchaseCosmetic, equipCosmetic, hideHeader =
               className={`relative overflow-hidden rounded-3xl border p-4 flex flex-col items-center justify-between text-center transition-all duration-300 ${
                 isEquipped
                   ? "bg-gradient-to-b from-slate-900 via-slate-950 to-pink-950/20 border-pink-500 shadow-lg text-white scale-[1.02]"
-                  : "bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl border-white/40 dark:border-slate-800 text-slate-850 dark:text-slate-200"
+                  : "bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl border-white/40 dark:border-slate-800 text-slate-900 dark:text-slate-200"
               } group`}
             >
               {/* Item Preview Card */}
@@ -238,7 +239,7 @@ const CosmeticStoreTab = ({ stats, purchaseCosmetic, equipCosmetic, hideHeader =
                     disabled={isPurchasing !== null || !canAfford}
                     className={`w-full h-9 rounded-xl font-black text-xs cursor-pointer shadow-sm transition-all duration-200 active:scale-95 flex items-center justify-center gap-1.5 ${
                       canAfford
-                        ? "bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-450 hover:to-amber-550 text-slate-950 shadow-yellow-500/10"
+                        ? "bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-slate-950 shadow-yellow-500/10"
                         : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-white/5"
                     }`}
                   >

@@ -181,8 +181,8 @@ const StudentGameArena = ({
   // Gamer League Calculations (Emoji-Free SVGs)
   const getLeague = (wins) => {
     if (wins < 5) return { name: "Bronze League", color: "text-amber-400 border-amber-500/20 bg-amber-500/5", iconColor: "text-amber-400" };
-    if (wins < 15) return { name: "Silver League", color: "text-slate-200 border-slate-350/20 bg-slate-350/5", iconColor: "text-slate-200" };
-    if (wins < 30) return { name: "Gold League", color: "text-yellow-350 border-yellow-450/20 bg-yellow-450/5", iconColor: "text-yellow-350" };
+    if (wins < 15) return { name: "Silver League", color: "text-slate-200 border-slate-300/20 bg-slate-300/5", iconColor: "text-slate-200" };
+    if (wins < 30) return { name: "Gold League", color: "text-yellow-300 border-yellow-400/20 bg-yellow-400/5", iconColor: "text-yellow-300" };
     return { name: "Diamond League", color: "text-cyan-300 border-cyan-400/20 bg-cyan-400/5", iconColor: "text-cyan-300" };
   };
   const league = getLeague(stats?.wins || 0);
@@ -336,16 +336,9 @@ const StudentGameArena = ({
     }
   }, [unlockedBadges, clearUnlockedBadges]);
 
-  // Handle lock-scroll for the game tab to make it a self-contained screen
+  // Ensure body scrolling stays enabled across all tabs
   useEffect(() => {
-    if (activeTab === "game") {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
-    return () => {
-      document.body.style.overflow = "unset";
-    };
+    document.body.style.overflow = "unset";
   }, [activeTab]);
 
   if (!activeBatchId && !isBatchLoading) {
@@ -424,25 +417,75 @@ const StudentGameArena = ({
         unlockedBadges={unlockedBadges}
       />
 
-      <div className={`relative z-10 ${
-        activeTab === "game"
-          ? "w-full h-[calc(100dvh-48px)] overflow-hidden"
-          : "max-w-7xl mx-auto px-3 sm:px-6 pb-0 pt-3"
-      }`}>
+      <div className="relative z-10 max-w-7xl mx-auto px-3 sm:px-6 pb-8 pt-3">
         {activeTab === "game" ? (
           <GameWorld
             user={user}
             stats={stats}
             profile={gamifiedProfile}
             leaderboard={gamifiedLeaderboard}
+            achievements={achievements}
             batchContext={batchContext}
             activeSettings={activeSettings}
             onAttemptQuestion={() => setIsQuestionOpen(true)}
             canSpin={canSpin}
             setIsWheelOpen={setIsWheelOpen}
+            onNavigateTab={setActiveTab}
+            unclaimedMissions={Math.max(0, completedCount - claimedCount)}
+            claimedCount={claimedCount}
+            missionTotal={missionTotal}
           />
         ) : (
           <div className="min-w-0 space-y-4">
+            {/* Arena Quick Summary Bar for non-map tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl px-3.5 py-2.5 shadow-xs">
+              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 px-2.5 py-1 text-xs font-black text-white shadow-xs">
+                  <Star className="w-3.5 h-3.5 fill-white" />
+                  Lv. {stats?.level ?? 1}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <Coins className="w-3.5 h-3.5 text-amber-500" />
+                  {stats?.coins ?? 0}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-orange-50 dark:bg-orange-500/10 border border-orange-200/70 dark:border-orange-500/25 px-2.5 py-1 text-xs font-bold text-orange-700 dark:text-orange-300">
+                  <Flame className="w-3.5 h-3.5 text-orange-500" />
+                  {stats?.currentStreak ?? 0}d
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <Trophy className="w-3.5 h-3.5 text-yellow-500" />
+                  {rankText}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                {canSpin && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsWheelOpen(true)}
+                    className={`h-8 rounded-xl text-xs font-bold cursor-pointer ${
+                      canSpin()
+                        ? "border-amber-400/60 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300"
+                        : "border-slate-200 dark:border-slate-700 text-slate-500"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 mr-1 text-amber-500" />
+                    {canSpin() ? "Spin Wheel" : "Spun"}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setIsQuestionOpen(true)}
+                  className="h-8 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-xs font-black text-white shadow-sm cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 mr-1 fill-white" />
+                  Play
+                </Button>
+              </div>
+            </div>
             {/* Profile Incomplete Banner */}
             {!isComplete && (
               <div className="flex items-center gap-3 p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-900/20 border border-amber-200/50 dark:border-amber-700 backdrop-blur-sm">
@@ -537,7 +580,7 @@ const StudentGameArena = ({
                             <TabsTrigger
                               key={tab.id}
                               value={tab.id}
-                              className={`relative flex items-center gap-2 py-3 px-3 cursor-pointer transition-all duration-200 text-xs sm:text-sm font-bold whitespace-nowrap bg-transparent border-b-2 rounded-none shadow-none data-[state=active]:bg-transparent data-[state=active]:border-pink-500 data-[state=active]:text-slate-900 dark:data-[state=active]:text-white text-slate-500 dark:text-slate-450 hover:text-slate-800 dark:hover:text-slate-200 ${
+                              className={`relative flex items-center gap-2 py-3 px-3.5 cursor-pointer transition-all duration-200 text-xs sm:text-sm font-bold whitespace-nowrap bg-transparent border-b-2 rounded-none shadow-none data-[state=active]:bg-transparent data-[state=active]:border-pink-500 data-[state=active]:text-slate-900 dark:data-[state=active]:text-white text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 ${
                                 isActive ? "border-pink-500" : "border-transparent"
                               }`}
                             >
