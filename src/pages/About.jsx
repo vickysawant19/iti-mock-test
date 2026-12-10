@@ -1,6 +1,6 @@
 import React from "react";
 import Footer from "@/components/navbar/Footer";
-import { APP_VERSION, BUILD_DATE } from "@/config/version";
+import { APP_VERSION, RELEASE_TRACK, BUILD_DATE } from "@/config/version";
 import {
   Sparkles,
   CheckCircle2,
@@ -124,7 +124,7 @@ const About = () => {
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span className="font-bold">Version {APP_VERSION}</span>
                 <span className="text-slate-400 dark:text-slate-500">•</span>
-                <span className="text-slate-600 dark:text-slate-400">Release 2.0</span>
+                <span className="text-slate-600 dark:text-slate-400">Release {RELEASE_TRACK}</span>
               </div>
             </div>
 
@@ -136,7 +136,7 @@ const About = () => {
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/60 dark:border-slate-800">
                 <span className="text-[11px] font-semibold text-slate-400 block uppercase">Release Track</span>
-                <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 block">2.0 Production</span>
+                <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 block">{RELEASE_TRACK} Production</span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/60 dark:border-slate-800">
                 <span className="text-[11px] font-semibold text-slate-400 block uppercase">Release / Build Date</span>
@@ -152,7 +152,7 @@ const About = () => {
             <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 flex items-center gap-3">
               <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <p className="text-xs text-emerald-800 dark:text-emerald-300 font-medium">
-                You are currently running <strong>ITI Mitra Version 2.0</strong> ({APP_VERSION}). All features including bilingual exams, framer-motion interactions, and geofencing are fully operational.
+                You are currently running <strong>ITI Mitra Version {RELEASE_TRACK}</strong> ({APP_VERSION}). All features including bilingual exams, framer-motion interactions, and geofencing are fully operational.
               </p>
             </div>
           </div>
