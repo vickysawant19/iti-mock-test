@@ -10,6 +10,7 @@ import { toast } from "react-toastify";
 import questionFunctionService from "@/services/academic/questionFunction.service";
 import migrationService from "@/services/migration/migrationService";
 import moduleServices from "@/services/academic/moduleServices";
+import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
 
 const AddBulkQuestions = () => {
   const [tradeData, setTradeData] = useState({
@@ -171,9 +172,7 @@ ${criteriaRule}
         selectedTradeYear,
       );
 
-      const sortedSyllabusData = syllabusData.sort(
-        (a, b) => a.moduleId.match(/\d+/)[0] - b.moduleId.match(/\d+/)[0],
-      );
+      const sortedSyllabusData = sortModulesBySyllabusOrder(syllabusData);
 
       setModulesData({
         data: sortedSyllabusData,
@@ -275,6 +274,9 @@ ${criteriaRule}
           moduleId: modulesData.selectedModule
             ? modulesData.selectedModule.moduleId
             : "",
+          moduleDocId: modulesData.selectedModule
+            ? modulesData.selectedModule.$id
+            : null,
           tradeId: tradeData.selectedTrade.$id,
           subjectId: subjectData.selectedSubject.$id,
           year: selectedTradeYear,
@@ -513,10 +515,10 @@ ${criteriaRule}
                 )}
               </div>
               <Select.Root
-                value={modulesData.selectedModule?.moduleId || ""}
+                value={modulesData.selectedModule?.$id || ""}
                 onValueChange={(value) => {
                   const module = modulesData.data.find(
-                    (m) => m.moduleId === value,
+                    (m) => m.$id === value || m.moduleId === value,
                   );
                   setModulesData((prev) => ({
                     ...prev,
@@ -548,12 +550,13 @@ ${criteriaRule}
                     <Select.Viewport className="p-1">
                       {modulesData.data.map((module) => (
                         <Select.Item
-                          key={module.moduleId}
-                          value={module.moduleId}
+                          key={module.$id || module.moduleId}
+                          value={module.$id || module.moduleId}
                           className="relative flex items-center px-8 py-2 text-sm rounded cursor-pointer hover:bg-blue-50 focus:bg-blue-50 outline-none"
                         >
                           <Select.ItemText>
                             {module.moduleId} - {module.moduleName}
+                            {module.loNumber ? ` (${module.loNumber})` : ""}
                           </Select.ItemText>
                           <Select.ItemIndicator className="absolute left-2">
                             <Check className="w-4 h-4" />

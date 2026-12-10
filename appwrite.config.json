@@ -1273,6 +1273,15 @@
                     "size": 100,
                     "default": null,
                     "encrypt": false
+                },
+                {
+                    "key": "moduleDocId",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 50,
+                    "default": null,
+                    "encrypt": false
                 }
             ],
             "indexes": [
@@ -1374,6 +1383,17 @@
                     "columns": [
                         "searchText",
                         "tags"
+                    ],
+                    "orders": [
+                        "asc"
+                    ]
+                },
+                {
+                    "key": "idx_moduleDocId",
+                    "type": "key",
+                    "status": "available",
+                    "columns": [
+                        "moduleDocId"
                     ],
                     "orders": [
                         "asc"
@@ -2187,6 +2207,49 @@
                     "size": 20,
                     "default": null,
                     "encrypt": false
+                },
+                {
+                    "key": "sortOrder",
+                    "type": "integer",
+                    "required": false,
+                    "array": false,
+                    "default": 0,
+                    "min": 0,
+                    "max": 9223372036854775807
+                },
+                {
+                    "key": "isActive",
+                    "type": "boolean",
+                    "required": false,
+                    "array": false,
+                    "default": true
+                },
+                {
+                    "key": "syllabusVersion",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 30,
+                    "default": "CTS 3.0",
+                    "encrypt": false
+                },
+                {
+                    "key": "loNumber",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 20,
+                    "default": null,
+                    "encrypt": false
+                },
+                {
+                    "key": "nosCode",
+                    "type": "string",
+                    "required": false,
+                    "array": false,
+                    "size": 30,
+                    "default": null,
+                    "encrypt": false
                 }
             ],
             "indexes": [
@@ -2218,6 +2281,23 @@
                         "asc",
                         "asc",
                         "asc"
+                    ]
+                },
+                {
+                    "key": "idx_sortOrder",
+                    "type": "key",
+                    "status": "available",
+                    "columns": [
+                        "tradeId",
+                        "subjectId",
+                        "year",
+                        "sortOrder"
+                    ],
+                    "orders": [
+                        "ASC",
+                        "ASC",
+                        "ASC",
+                        "ASC"
                     ]
                 }
             ]

@@ -11,6 +11,7 @@ import { useListCollegesQuery } from "@/store/api/collegeApi";
 import conf from "@/config/config";
 import subjectService from "@/services/academic/subjectService";
 import moduleServices from "@/services/academic/moduleServices";
+import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
 
 export function useCreateMockTest() {
   const [isLoading, setIsLoading] = useState(false);
@@ -47,13 +48,7 @@ export function useCreateMockTest() {
     setIsFetchingModules(true);
     try {
       const response = await moduleServices.getNewModulesData(tradeId, subjectId, year);
-      setModules(
-        response.sort((a, b) => {
-          const aMatch = a.moduleId.match(/\d+/);
-          const bMatch = b.moduleId.match(/\d+/);
-          return (aMatch ? parseInt(aMatch[0]) : 0) - (bMatch ? parseInt(bMatch[0]) : 0);
-        })
-      );
+      setModules(sortModulesBySyllabusOrder(response));
     } catch (error) {
       console.error("Error fetching modules:", error);
       toast.error("Failed to fetch modules");

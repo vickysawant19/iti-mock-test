@@ -11,6 +11,7 @@ import { ClipboardList, Loader2 } from "lucide-react";
 import batchStudentService from "@/services/batch/batchStudentService";
 import { useGetBatchQuery } from "@/store/api/batchApi";
 import NoBatchTeacherView from "@/components/components/NoBatchTeacherView";
+import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
 
 const Assessment = () => {
   const [isLoading, setIsLoading] = useState(false);
@@ -124,15 +125,7 @@ const Assessment = () => {
       );
 
       if (data) {
-        // Filter modules with assessmentPaperId and sort by moduleId
-
-        const sortedModules = data.sort((a, b) => {
-          const moduleIdA = a.moduleId || "";
-          const moduleIdB = b.moduleId || "";
-          return moduleIdA.localeCompare(moduleIdB, undefined, {
-            numeric: true,
-          });
-        });
+        const sortedModules = sortModulesBySyllabusOrder(data);
 
         const paperIds = sortedModules
           .filter((module) => module.assessmentPaperId)

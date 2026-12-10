@@ -120,9 +120,30 @@ export default function TeacherSettingsTab({
                                 syncConfig(nextMods, localTags);
                               }}
                             />
-                            <span className="text-[10px] font-semibold text-slate-750 dark:text-slate-300 leading-none">
-                              {m.moduleId} — {m.moduleName} (Yr {m.year === "FIRST" ? "1" : "2"})
-                            </span>
+                            <div className="flex flex-col gap-0.5">
+                              <span className="text-[10px] font-semibold text-slate-750 dark:text-slate-300 leading-tight">
+                                {m.moduleId} — {m.moduleName} (Yr {m.year === "FIRST" ? "1" : "2"})
+                              </span>
+                              {(m.loNumber || m.nosCode || m.syllabusVersion) && (
+                                <span className="flex flex-wrap items-center gap-1 text-[9px] font-bold">
+                                  {m.loNumber && (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300">
+                                      {m.loNumber}
+                                    </span>
+                                  )}
+                                  {m.nosCode && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                      {m.nosCode}
+                                    </span>
+                                  )}
+                                  {m.syllabusVersion && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300">
+                                      {m.syllabusVersion}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </div>
                           </label>
                         );
                       })}

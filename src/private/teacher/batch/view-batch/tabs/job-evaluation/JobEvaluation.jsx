@@ -16,6 +16,7 @@ import Loader from "@/components/components/Loader";
 import subjectService from "@/services/academic/subjectService";
 import dailyDiaryService from "@/services/attendance/dailyDiaryService";
 import { newAttendanceService } from "@/services/attendance/newAttendanceService";
+import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
 
 const JobEvaluation = ({ studentProfiles = [], batchData }) => {
   if (!studentProfiles || !studentProfiles.length) {
@@ -236,10 +237,7 @@ const JobEvaluation = ({ studentProfiles = [], batchData }) => {
         selectedYear,
       );
 
-      const sortedData =
-        data?.sort(
-          (a, b) => (parseInt(a.moduleId?.match(/\d+/)?.[0]) || 0) - (parseInt(b.moduleId?.match(/\d+/)?.[0]) || 0),
-        ) || [];
+      const sortedData = sortModulesBySyllabusOrder(data || []);
 
       setModules(sortedData);
     } catch (error) {

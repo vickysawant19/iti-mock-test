@@ -12,6 +12,7 @@ import AnalyticsView from "./components/AnalyticsView";
 import StudentDetailsModal from "./components/StudentDetailsModal";
 import Legend from "./components/Legend";
 import ErrorMessage from "./components/ErrorMessage";
+import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
 
 const Assignment = ({ students = [], batchData }) => {
   // State management (Hooks MUST be called unconditionally at top of component)
@@ -86,11 +87,7 @@ const Assignment = ({ students = [], batchData }) => {
         );
 
         setModules({
-          data: data.sort((a, b) => {
-            const aNum = a.moduleId.match(/\d+/g)?.[0];
-            const bNum = b.moduleId.match(/\d+/g)?.[0];
-            return (aNum || 0) - (bNum || 0);
-          }),
+          data: sortModulesBySyllabusOrder(data),
           selectedModule: null,
         });
 

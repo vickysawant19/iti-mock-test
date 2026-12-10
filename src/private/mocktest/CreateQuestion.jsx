@@ -31,6 +31,7 @@ import { useListCollegesQuery } from "@/store/api/collegeApi";
 import { Query } from "appwrite";
 import { selectUser } from "@/store/userSlice";
 import { selectProfile } from "@/store/profileSlice";
+import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
 
 const CreateQuestion = () => {
   const [isLoading, setIsLoading] = useState(false);
@@ -120,9 +121,7 @@ const CreateQuestion = () => {
         subjectId,
         year
       );
-      const sortedSyllabusData = syllabusData.sort(
-        (a, b) => a.moduleId.match(/\d+/)[0] - b.moduleId.match(/\d+/)[0]
-      );
+      const sortedSyllabusData = sortModulesBySyllabusOrder(syllabusData);
 
       setModules(sortedSyllabusData);
     } catch (error) {
@@ -149,6 +148,16 @@ const CreateQuestion = () => {
       data.userId = user.$id;
       data.userName = user.name;
       data.tags = (data.tags || []).join(",");
+
+      const selectedMod = (modules || []).find(
+        (m) => m.$id === data.moduleId || m.moduleId === data.moduleId
+      );
+      if (selectedMod) {
+        data.moduleId = selectedMod.moduleId;
+        data.moduleDocId = selectedMod.$id;
+      } else {
+        data.moduleDocId = null;
+      }
       
       // Auto-compute schema v2 multilingual & hash attributes
       const v2Payload = migrationService.prepareMigratedDocument(data);
@@ -156,8 +165,11 @@ const CreateQuestion = () => {
 
       await questionFunctionService.createQuestion(fullData);
       reset({
+        ...data,
         question: "",
         options: ["", "", "", ""], // Clears all 4 options
+        moduleId: selectedMod ? selectedMod.$id : data.moduleId || "",
+        tags: [],
       });
       toast.success("Question created with Schema v2 support");
     } catch (error) {
@@ -434,8 +446,9 @@ const CreateQuestion = () => {
                   >
                     <option value="">Select Module</option>
                     {modules.map((m) => (
-                      <option key={m.$id} value={m.moduleId}>
+                      <option key={m.$id} value={m.$id}>
                         {m.moduleId} — {m.moduleName}
+                        {m.loNumber ? ` (${m.loNumber})` : ""}
                       </option>
                     ))}
                   </select>

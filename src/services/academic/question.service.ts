@@ -2,6 +2,8 @@ import { Query } from "../core/appwriteClient";
 import conf from "../../config/config";
 import { DatabaseService } from "../core/database.service";
 import questionFunctionService from "./questionFunction.service";
+import { buildModuleQuestionFilterQuery } from "../../utils/moduleHelpers";
+export type { NewModulesData } from "../../types/appwrite";
 
 export interface QuestionData {
   $id?: string;
@@ -12,6 +14,7 @@ export interface QuestionData {
   userName: string;
   tags?: string;
   moduleId?: string;
+  moduleDocId?: string | null;
   tradeId?: string;
   subjectId?: string;
   year?: string;
@@ -144,11 +147,13 @@ export class QuestionService extends DatabaseService {
     return { documents: res.rows, total: res.total };
   }
 
-  async getQuestionsByModule(moduleId: string, limit = 20) {
-    const res = await this.listRows<QuestionData>([
-      Query.equal("moduleId", moduleId),
-      Query.limit(limit),
-    ]);
+  async getQuestionsByModule(
+    moduleRef: string | { $id?: string; moduleId?: string },
+    limit = 20
+  ) {
+    const filterQuery = buildModuleQuestionFilterQuery(moduleRef, Query);
+    const queries = filterQuery ? [filterQuery, Query.limit(limit)] : [Query.limit(limit)];
+    const res = await this.listRows<QuestionData>(queries);
     return { documents: res.rows, total: res.total };
   }
 

@@ -103,7 +103,8 @@ const Modules = () => {
       const newModulesData = await moduleServices.getNewModulesData(
         selectedTradeID,
         selectedSubjectID,
-        selectedTradeYear
+        selectedTradeYear,
+        { includeInactive: true }
       );
 
       setNewModules(newModulesData);
@@ -451,6 +452,7 @@ ${markdownRow}`;
                   ) : newModules && newModules.length > 0 ? (
                     <ModulesList
                       syllabus={newModules}
+                      setNewModules={setNewModules}
                       setModuleId={(id) => {
                         setModuleId(id);
                         setShowModulesList(false);
@@ -506,6 +508,7 @@ ${markdownRow}`;
                         year: selectedTradeYear,
                       }}
                       moduleId={moduleId}
+                      onModuleIdChanged={setModuleId}
                       setShow={(newShow) => {
                         setShow(newShow);
                         if (newShow.size === 0) setShowModulesList(true);

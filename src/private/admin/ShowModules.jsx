@@ -5,7 +5,8 @@ import {
   Target,
   FileText,
   Calendar,
-  DeleteIcon,
+  Archive,
+  RotateCcw,
   X,
 } from "lucide-react";
 import { IKImage } from "imagekitio-react";
@@ -23,18 +24,35 @@ const ShowModules = ({ newModules, setNewModules, moduleId, setShow }) => {
 
   const [previewImage, setPreviewImage] = useState();
 
-  const handleDeleteModule = async () => {
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+
+  const handleToggleArchive = async () => {
     if (!module || !module.$id) return;
-    if (!confirm(`Are you sure you want to delete Module ID: ${moduleId}?`))
-      return;
+    const isCurrentlyArchived = module.isActive === false;
+    const actionLabel = isCurrentlyArchived ? "restore" : "archive";
+    const confirmMsg = isCurrentlyArchived
+      ? `Restore Module ${module.moduleId} to active syllabus?`
+      : `Archive Module ${module.moduleId}? It will be hidden from active student views while keeping all linked questions in Question Bank intact.`;
+    if (!confirm(confirmMsg)) return;
+
+    setIsUpdatingStatus(true);
     try {
-      await moduleServices.deleteNewModulesData(module.$id);
-      setNewModules((prev) => prev.filter((m) => m.$id !== module.$id));
-      setShow(new Set());
-      toast.success("Module deleted successfully!");
+      const updated = isCurrentlyArchived
+        ? await moduleServices.restoreNewModulesData(module.$id)
+        : await moduleServices.archiveNewModulesData(module.$id);
+      setNewModules((prev) =>
+        prev.map((m) => (m.$id === module.$id ? updated : m))
+      );
+      toast.success(
+        isCurrentlyArchived
+          ? "Module restored to active syllabus!"
+          : "Module archived safely (linked questions preserved)."
+      );
     } catch (error) {
-      console.log("Module Delete Error", error);
-      toast.error("Failed to delete module.");
+      console.log(`Module ${actionLabel} error`, error);
+      toast.error(`Failed to ${actionLabel} module.`);
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -44,11 +62,43 @@ const ShowModules = ({ newModules, setNewModules, moduleId, setShow }) => {
     <div className="bg-blue-50 dark:bg-gray-800 max-h-[calc(100vh)]   relative w-full">
       {/* Header */}
       <div className="border-b border-gray-100 dark:border-gray-800 bg-blue-100 dark:bg-gray-700 p-6 w-full">
-        <div className="flex justify-between items-start">
-          <div className="flex items-center gap-3">
-            <h2 className="text-2xl font-semibold text-gray-800 dark:text-white">
-              {module.moduleName}
-            </h2>
+        <div className="flex flex-wrap justify-between items-start gap-3">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-md bg-blue-200/80 dark:bg-gray-600 text-blue-900 dark:text-white text-xs font-bold">
+                {module.moduleId}
+              </span>
+              <h2 className="text-2xl font-semibold text-gray-800 dark:text-white">
+                {module.moduleName}
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {module.sortOrder !== undefined && module.sortOrder !== null && (
+                <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold">
+                  Order #{module.sortOrder}
+                </span>
+              )}
+              {module.loNumber && (
+                <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 font-semibold">
+                  {module.loNumber}
+                </span>
+              )}
+              {module.nosCode && (
+                <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+                  {module.nosCode}
+                </span>
+              )}
+              {module.syllabusVersion && (
+                <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 font-semibold">
+                  {module.syllabusVersion}
+                </span>
+              )}
+              {module.isActive === false && (
+                <span className="px-2 py-0.5 rounded bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 font-bold uppercase">
+                  Archived / Legacy
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex">
             <button
@@ -59,11 +109,25 @@ const ShowModules = ({ newModules, setNewModules, moduleId, setShow }) => {
               <span>Edit</span>
             </button>
             <button
-              onClick={handleDeleteModule}
-              className="flex items-center gap-2 px-4 py-2 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-500 hover:bg-red-50 dark:hover:bg-gray-800 rounded-md transition-colors duration-200"
+              onClick={handleToggleArchive}
+              disabled={isUpdatingStatus}
+              className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors duration-200 disabled:opacity-50 ${
+                module.isActive === false
+                  ? "text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-gray-800"
+                  : "text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-gray-800"
+              }`}
             >
-              <DeleteIcon className="w-4 h-4" />
-              <span>Delete</span>
+              {module.isActive === false ? (
+                <>
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Restore</span>
+                </>
+              ) : (
+                <>
+                  <Archive className="w-4 h-4" />
+                  <span>Archive</span>
+                </>
+              )}
             </button>
           </div>
         </div>

@@ -6,6 +6,11 @@ import {
   getOrInitGameStats,
   upsertBatchGameSettingsIdempotent,
 } from "./gamificationCore";
+import {
+  buildModulesQuestionFilterQuery,
+  parseBatchGameModuleConfig,
+  sortModulesBySyllabusOrder,
+} from "../../utils/moduleHelpers";
 
 // Helper to get local date string in YYYY-MM-DD format (respecting user's local timezone / IST)
 function getLocalDateString(date: Date = new Date()): string {
@@ -56,6 +61,7 @@ export interface BatchGameSettings {
 
 export class GameService extends DatabaseService {
   private settingsCache = new Map<string, BatchGameSettings>();
+  private tradeModulesCache = new Map<string, { ts: number; modules: any[] }>();
 
   constructor() {
     super(conf.gameStatsCollectionId);
@@ -244,23 +250,9 @@ export class GameService extends DatabaseService {
       let settingsSuffix = "all";
       if (settings) {
         // Extract moduleId(s) and tags list (format: "m15,m16|tag1,tag2")
-        let modulesList: string[] = [];
-        let tagsList: string[] = [];
-
-        if (settings.selectedModuleId) {
-          if (settings.selectedModuleId.includes("|")) {
-            const parts = settings.selectedModuleId.split("|");
-            if (parts[0]) {
-              modulesList = parts[0].split(",").map(m => m.trim()).filter(Boolean);
-            }
-            if (parts[1]) {
-              tagsList = parts[1].split(",").map(t => t.trim()).filter(Boolean);
-            }
-          } else {
-            // Backward compatibility
-            modulesList = [settings.selectedModuleId];
-          }
-        }
+        const { moduleIds: modulesList, tags: tagsList } = parseBatchGameModuleConfig(
+          settings.selectedModuleId || ""
+        );
 
         if (settings.questionFilter === "first_year") {
           baseQueries.push(Query.equal("year", "FIRST"));
@@ -269,14 +261,16 @@ export class GameService extends DatabaseService {
           baseQueries.push(Query.equal("year", "SECOND"));
           settingsSuffix = "second_year";
         } else if (settings.questionFilter === "module" && modulesList.length > 0) {
-          if (modulesList.length === 1) {
-            baseQueries.push(Query.equal("moduleId", modulesList[0]));
-          } else {
-            baseQueries.push(
-              Query.or(
-                modulesList.map(m => Query.equal("moduleId", m))
-              )
+          const tradeModules = await this._getCachedTradeModules(tradeId);
+          const moduleRefs = modulesList.map((token) => {
+            const matched = tradeModules.find(
+              (m) => m.$id === token || m.moduleId === token
             );
+            return matched ? { $id: matched.$id, moduleId: matched.moduleId } : token;
+          });
+          const modQuery = buildModulesQuestionFilterQuery(moduleRefs, Query);
+          if (modQuery) {
+            baseQueries.push(modQuery);
           }
           settingsSuffix = `module_${modulesList.join("_")}`;
         }
@@ -839,8 +833,21 @@ export class GameService extends DatabaseService {
     }
   }
 
+  private async _getCachedTradeModules(tradeId: string): Promise<any[]> {
+    if (!tradeId) return [];
+    const cached = this.tradeModulesCache.get(tradeId);
+    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+      return cached.modules;
+    }
+    const moduleServices = (await import("../academic/moduleServices")).default;
+    const modules = await moduleServices.getModulesByTrade(tradeId, { includeInactive: true });
+    this.tradeModulesCache.set(tradeId, { ts: Date.now(), modules });
+    return modules;
+  }
+
   /**
-   * Fetches all modules for a given trade under "Trade Theory" or "Theory".
+   * Fetches all active modules for a given trade under "Trade Theory" or "Theory",
+   * sorted by official syllabus `sortOrder`.
    */
   async getModulesForTrade(tradeId: string): Promise<any[]> {
     try {
@@ -859,7 +866,10 @@ export class GameService extends DatabaseService {
         moduleServices.getNewModulesData(tradeId, subjectId, "SECOND").catch(() => []),
       ]);
       
-      return [...(year1Modules || []), ...(year2Modules || [])];
+      return [
+        ...sortModulesBySyllabusOrder(year1Modules || []),
+        ...sortModulesBySyllabusOrder(year2Modules || []),
+      ];
     } catch (e) {
       console.error("[GameService] getModulesForTrade failed:", e);
       return [];

@@ -99,12 +99,29 @@ const AssessmentList = ({ modulesData = [], papersData, redirect }) => {
                             {module.moduleId}: {module.moduleName}
                           </span>
                         </div>
-                        <div className="text-sm text-gray-500 mt-1 flex items-center dark:text-gray-400">
-                          <Clock
-                            size={14}
-                            className="mr-1 dark:text-gray-500"
-                          />
-                          {module.moduleDuration} hours
+                        <div className="text-sm text-gray-500 mt-1 flex flex-wrap items-center gap-1.5 dark:text-gray-400">
+                          <span className="inline-flex items-center">
+                            <Clock
+                              size={14}
+                              className="mr-1 dark:text-gray-500"
+                            />
+                            {module.moduleDuration} hours
+                          </span>
+                          {module.loNumber && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 text-[10px] font-semibold">
+                              {module.loNumber}
+                            </span>
+                          )}
+                          {module.nosCode && (
+                            <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 text-[10px] font-semibold">
+                              {module.nosCode}
+                            </span>
+                          )}
+                          {module.syllabusVersion && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 text-[10px] font-semibold">
+                              {module.syllabusVersion}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <ChevronRight
@@ -189,9 +206,21 @@ const AssessmentList = ({ modulesData = [], papersData, redirect }) => {
                           {module.moduleId}: {module.moduleName}
                         </span>
                       </div>
-                      <div className="text-sm text-gray-500 mt-1 flex items-center dark:text-gray-400">
-                        <Clock size={14} className="mr-1 dark:text-gray-500" />
-                        {module.moduleDuration} hours
+                      <div className="text-sm text-gray-500 mt-1 flex flex-wrap items-center gap-1.5 dark:text-gray-400">
+                        <span className="inline-flex items-center">
+                          <Clock size={14} className="mr-1 dark:text-gray-500" />
+                          {module.moduleDuration} hours
+                        </span>
+                        {module.loNumber && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 text-[10px] font-semibold">
+                            {module.loNumber}
+                          </span>
+                        )}
+                        {module.nosCode && (
+                          <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 text-[10px] font-semibold">
+                            {module.nosCode}
+                          </span>
+                        )}
                       </div>
                     </div>
                     {isExpanded ? (

@@ -49,6 +49,25 @@ const RenderModule = ({ module, papersData, redirect }) => {
         <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
           {module.moduleId}: {module.moduleName}
         </h2>
+        {(module.loNumber || module.nosCode || module.syllabusVersion) && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+            {module.loNumber && (
+              <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-gray-800/80 text-blue-700 dark:text-blue-300 text-xs font-semibold">
+                {module.loNumber}
+              </span>
+            )}
+            {module.nosCode && (
+              <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-gray-800/80 text-gray-700 dark:text-gray-300 text-xs font-semibold">
+                {module.nosCode}
+              </span>
+            )}
+            {module.syllabusVersion && (
+              <span className="px-2 py-0.5 rounded bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
+                {module.syllabusVersion}
+              </span>
+            )}
+          </div>
+        )}
       </div>
       <div className="p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">

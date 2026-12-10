@@ -4,24 +4,39 @@ import { Pencil, Trash2, Loader2, BookOpen, CheckCircle2, ChevronRight } from "l
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-const QuestionCard = ({ question, onDelete, isDeleting, getOptionIndex }) => {
+const QuestionCard = ({ question, moduleMeta, onDelete, isDeleting, getOptionIndex }) => {
   const optionLabels = ["A", "B", "C", "D"];
   const images = (question.images ?? []).map((img) => JSON.parse(img));
   const options = question.options ?? [];
+  const isArchivedModule = moduleMeta?.isActive === false;
 
   return (
     <div className="group bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700/60 transition-all flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+      <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
             <BookOpen className="w-3.5 h-3.5" />
           </div>
-          <span className="text-[11px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wide">
-            Module {question.moduleId}
-          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wide">
+                Module {question.moduleId || moduleMeta?.moduleId || "—"}
+              </span>
+              {isArchivedModule && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[9px] font-extrabold uppercase tracking-wider border border-amber-200 dark:border-amber-800">
+                  Archived / Legacy
+                </span>
+              )}
+            </div>
+            {moduleMeta?.moduleName && (
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-[180px]" title={moduleMeta.moduleName}>
+                {moduleMeta.moduleName}
+              </p>
+            )}
+          </div>
         </div>
-        <span className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[10px] uppercase font-bold tracking-tight py-0.5 px-2 rounded-md">
+        <span className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[10px] uppercase font-bold tracking-tight py-0.5 px-2 rounded-md shrink-0">
           {question.year === "FIRST" ? "Year 1" : "Year 2"}
         </span>
       </div>

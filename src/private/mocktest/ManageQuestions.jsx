@@ -31,6 +31,13 @@ import { selectProfile } from "@/store/profileSlice";
 import { selectUser } from "@/store/userSlice";
 import Pagination from "./components/Pagination";
 import QuestionCard from "./components/QuestionCard";
+import {
+  buildModuleQuestionFilterQuery,
+  buildModulesQuestionFilterQuery,
+  sortModulesBySyllabusOrder,
+} from "@/utils/moduleHelpers";
+
+const ARCHIVED_MODULES_FILTER = "__ARCHIVED_MODULES__";
 
 const ITEMS_PER_PAGE = 20;
 
@@ -176,18 +183,19 @@ const ManageQuestions = () => {
         const data = await moduleServices.getNewModulesData(
           selectedTrade.$id,
           selectedSubject.$id,
-          selectedYear
+          selectedYear,
+          { includeInactive: true }
         );
-        const sorted = (data || []).sort((a, b) => {
-          const aNum = parseInt(a.moduleId?.match(/\d+/)?.[0] || "0", 10);
-          const bNum = parseInt(b.moduleId?.match(/\d+/)?.[0] || "0", 10);
-          return aNum - bNum;
-        });
+        const sorted = sortModulesBySyllabusOrder(data || []);
         setModules(sorted);
 
         if (urlModuleId && !selectedModule) {
-          const match = sorted.find((m) => m.$id === urlModuleId || m.moduleId === urlModuleId);
-          if (match) setSelectedModule(match);
+          if (urlModuleId === ARCHIVED_MODULES_FILTER) {
+            setSelectedModule({ $id: ARCHIVED_MODULES_FILTER, moduleId: ARCHIVED_MODULES_FILTER });
+          } else {
+            const match = sorted.find((m) => m.$id === urlModuleId || m.moduleId === urlModuleId);
+            if (match) setSelectedModule(match);
+          }
         }
       } catch (err) {
         console.error("Failed to load modules:", err);
@@ -206,6 +214,27 @@ const ManageQuestions = () => {
     }
   }, [trades, urlTradeId]);
 
+  const activeModules = useMemo(
+    () => modules.filter((m) => m.isActive !== false),
+    [modules]
+  );
+  const archivedModules = useMemo(
+    () => modules.filter((m) => m.isActive === false),
+    [modules]
+  );
+
+  const moduleLookupMaps = useMemo(() => {
+    const byDocId = new Map();
+    const byLogicalId = new Map();
+    modules.forEach((m) => {
+      if (m?.$id) byDocId.set(m.$id, m);
+      if (m?.moduleId && !byLogicalId.has(m.moduleId)) {
+        byLogicalId.set(m.moduleId, m);
+      }
+    });
+    return { byDocId, byLogicalId };
+  }, [modules]);
+
   // ── Fetch Questions ───────────────────────────────────────────────────────
   const fetchQuestions = useCallback(async (page = 1) => {
     setIsLoading(true);
@@ -221,7 +250,20 @@ const ManageQuestions = () => {
       if (selectedTrade?.$id)       queries.push(Query.equal("tradeId", selectedTrade.$id));
       if (selectedSubject?.$id)     queries.push(Query.equal("subjectId", selectedSubject.$id));
       if (selectedYear)             queries.push(Query.equal("year", selectedYear));
-      if (selectedModule?.moduleId) queries.push(Query.equal("moduleId", selectedModule.moduleId));
+
+      if (selectedModule?.$id === ARCHIVED_MODULES_FILTER) {
+        if (archivedModules.length === 0) {
+          setQuestions([]);
+          setTotalQuestions(0);
+          setIsLoading(false);
+          return;
+        }
+        const archivedQuery = buildModulesQuestionFilterQuery(archivedModules, Query);
+        if (archivedQuery) queries.push(archivedQuery);
+      } else if (selectedModule) {
+        const modQuery = buildModuleQuestionFilterQuery(selectedModule, Query);
+        if (modQuery) queries.push(modQuery);
+      }
 
       const res = await questionService.listQuestions(queries);
 
@@ -240,7 +282,7 @@ const ManageQuestions = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedTrade, selectedSubject, selectedYear, selectedModule]);
+  }, [selectedTrade, selectedSubject, selectedYear, selectedModule, archivedModules]);
 
   // Trigger query on filter change
   useEffect(() => {
@@ -253,7 +295,7 @@ const ManageQuestions = () => {
       selectedModule?.moduleId || selectedModule?.$id,
       1
     );
-  }, [selectedTrade, selectedSubject, selectedYear, selectedModule]);
+  }, [selectedTrade, selectedSubject, selectedYear, selectedModule, archivedModules]);
 
   // ── Pagination handler ────────────────────────────────────────────────────
   const totalPages = Math.ceil(totalQuestions / ITEMS_PER_PAGE);
@@ -291,6 +333,10 @@ const ManageQuestions = () => {
   };
 
   const handleModuleChange = (moduleId) => {
+    if (moduleId === ARCHIVED_MODULES_FILTER) {
+      setSelectedModule({ $id: ARCHIVED_MODULES_FILTER, moduleId: ARCHIVED_MODULES_FILTER });
+      return;
+    }
     const mod = modules.find((m) => m.$id === moduleId || m.moduleId === moduleId) || null;
     setSelectedModule(mod);
   };
@@ -494,8 +540,16 @@ const ManageQuestions = () => {
                 disabled={loadingModules || modules.length === 0 || !selectedTrade || !selectedSubject || !selectedYear}
                 icon={LayoutGrid}
               >
-                {modules.map((m) => (
+                {archivedModules.length > 0 && (
+                  <AppSelectItem value={ARCHIVED_MODULES_FILTER}>
+                    Archived / Legacy Modules ({archivedModules.length})
+                  </AppSelectItem>
+                )}
+                {activeModules.map((m) => (
                   <AppSelectItem key={m.$id} value={m.$id}>{m.moduleId} — {m.moduleName}</AppSelectItem>
+                ))}
+                {archivedModules.map((m) => (
+                  <AppSelectItem key={m.$id} value={m.$id}>[Archived] {m.moduleId} — {m.moduleName}</AppSelectItem>
                 ))}
               </AppSelect>
               {loadingModules && <div className="flex items-center gap-1.5 ml-1 mt-1 text-[10px] text-indigo-500 font-bold uppercase"><Loader2 className="w-3 h-3 animate-spin" /> Fetching modules...</div>}
@@ -537,15 +591,22 @@ const ManageQuestions = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-4 pb-6">
-                  {filteredQuestions.map((question) => (
-                    <QuestionCard
-                      key={question.$id}
-                      question={question}
-                      onDelete={handleDelete}
-                      isDeleting={isDeleting}
-                      getOptionIndex={getOptionIndex}
-                    />
-                  ))}
+                  {filteredQuestions.map((question) => {
+                    const moduleMeta =
+                      moduleLookupMaps.byDocId.get(question.moduleDocId) ||
+                      moduleLookupMaps.byLogicalId.get(question.moduleId) ||
+                      null;
+                    return (
+                      <QuestionCard
+                        key={question.$id}
+                        question={question}
+                        moduleMeta={moduleMeta}
+                        onDelete={handleDelete}
+                        isDeleting={isDeleting}
+                        getOptionIndex={getOptionIndex}
+                      />
+                    );
+                  })}
                 </div>
 
                 {totalPages > 1 && (

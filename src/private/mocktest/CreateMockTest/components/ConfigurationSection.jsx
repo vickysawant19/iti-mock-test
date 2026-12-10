@@ -307,8 +307,27 @@ export function ConfigurationSection({ tradesList, subjects, modules, fetchModul
                             field.onChange(newValue);
                           }}
                         />
-                        <Label htmlFor={`mod-${module.$id}`} className="text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer select-none">
-                          {module.moduleId} - {module.moduleName}
+                        <Label htmlFor={`mod-${module.$id}`} className="text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer select-none flex flex-col gap-1">
+                          <span>{module.moduleId} - {module.moduleName}</span>
+                          {(module.loNumber || module.nosCode || module.syllabusVersion) && (
+                            <span className="flex flex-wrap items-center gap-1 text-[10px] font-semibold">
+                              {module.loNumber && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">
+                                  {module.loNumber}
+                                </span>
+                              )}
+                              {module.nosCode && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                  {module.nosCode}
+                                </span>
+                              )}
+                              {module.syllabusVersion && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                                  {module.syllabusVersion}
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </Label>
                       </div>
                     )

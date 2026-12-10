@@ -31,6 +31,7 @@ const AddModules = ({
   setNewModules,
   metaData,
   moduleId,
+  onModuleIdChanged,
   moduleTest,
   trade,
   isPractical,
@@ -56,8 +57,16 @@ const AddModules = ({
   const [isDeleting, setIsDeleting] = useState({});
 
   const [isEditing, setIsEditing] = useState(false);
+  const [allowRenameId, setAllowRenameId] = useState(false);
+
+  const editingModuleDoc = isEditing
+    ? newModules.find(
+        (m) => m.moduleId?.toUpperCase() === String(moduleId || "").toUpperCase()
+      )
+    : null;
 
   useEffect(() => {
+    setAllowRenameId(false);
     if (moduleId && newModules.length > 0) {
       const exists = newModules.some(
         (m) => m.moduleId.toUpperCase() === moduleId.toUpperCase()
@@ -123,43 +132,67 @@ const AddModules = ({
     }
   };
 
-  // Save the module; ensure a paper has been generated before saving.
+  // Save the module; supports renaming moduleId cleanly + updating syllabus metadata.
   const handleAddModules = async (formData) => {
-    // if (!formData.assessmentPaperId) {
-    //   toast.error(
-    //     "Please generate and save the paper before saving the module."
-    //   );
-    //   return;
-    // }
-    console.log("form data", formData);
-
     try {
-      let existingModule = newModules.find(
-        (m) => m.moduleId.toUpperCase() === formData.moduleId.toUpperCase()
+      const existingModule = editingModuleDoc || newModules.find(
+        (m) =>
+          !isEditing &&
+          m.moduleId.toUpperCase() === String(formData.moduleId || "").trim().toUpperCase()
       );
-      if (existingModule) {
-        existingModule = { ...existingModule, ...formData };
 
-        const updatedData = await moduleServices.updateNewModulesData(
-          existingModule
-        );
+      if (existingModule && existingModule.$id) {
+        const oldLogicalId = existingModule.moduleId;
+        const nextLogicalId = String(formData.moduleId || oldLogicalId).trim();
+        const isRenamingId =
+          oldLogicalId &&
+          nextLogicalId &&
+          oldLogicalId.toUpperCase() !== nextLogicalId.toUpperCase();
 
-        setNewModules((prev) =>
-          prev.map((m) =>
-            m.moduleId.toUpperCase() === updatedData.moduleId.toUpperCase()
-              ? updatedData
-              : m
-          )
-        );
-        scrollToItem(updatedData.moduleId.toUpperCase());
-        setFocus("moduleId");
-        toast.success("Module updated successfully!");
+        if (isRenamingId) {
+          const syncRes = await moduleServices.renameModuleIdAndSyncReferences({
+            moduleDocId: existingModule.$id,
+            oldModuleId: oldLogicalId,
+            newModuleId: nextLogicalId,
+            moduleName: formData.moduleName,
+            tradeId: existingModule.tradeId,
+            subjectId: existingModule.subjectId,
+            extraUpdates: {
+              ...existingModule,
+              ...formData,
+              moduleId: nextLogicalId,
+            },
+          });
+          const updatedData = syncRes.updatedModule;
+          setNewModules((prev) =>
+            prev.map((m) => (m.$id === updatedData.$id ? updatedData : m))
+          );
+          if (typeof onModuleIdChanged === "function") {
+            onModuleIdChanged(updatedData.moduleId);
+          }
+          scrollToItem(updatedData.moduleId.toUpperCase());
+          toast.success(
+            `Module renamed & synced (${syncRes.syncedQuestions} questions, ${syncRes.syncedGameSettings} game settings updated)!`
+          );
+          setAllowRenameId(false);
+        } else {
+          const mergedPayload = { ...existingModule, ...formData };
+          const updatedData = await moduleServices.updateNewModulesData(
+            mergedPayload
+          );
+          setNewModules((prev) =>
+            prev.map((m) => (m.$id === updatedData.$id ? updatedData : m))
+          );
+          scrollToItem(updatedData.moduleId.toUpperCase());
+          setFocus("moduleId");
+          toast.success("Module updated successfully!");
+        }
       } else {
-        existingModule = { ...metaData, ...formData };
-        const createdData = await moduleServices.createNewModulesData(
-          existingModule
-        );
-        console.log("added new module", createdData);
+        const createdData = await moduleServices.createNewModulesData({
+          ...metaData,
+          ...formData,
+          isActive: formData.isActive !== undefined ? Boolean(formData.isActive) : true,
+        });
         setNewModules((prev) => [...prev, createdData]);
         scrollToItem(createdData.moduleId.toUpperCase());
         setFocus("moduleId");
@@ -167,7 +200,7 @@ const AddModules = ({
       }
     } catch (err) {
       console.log("Error saving module:", err);
-      toast.error("Error saving module");
+      toast.error(err?.message || "Error saving module");
     }
   };
 
@@ -181,6 +214,10 @@ const AddModules = ({
       isPractical && setEvalPoints(selectedModule?.evalutionsPoints || []);
       setImages(selectedModule?.images || []);
     } else {
+      const maxOrder = newModules.reduce((max, m) => {
+        const val = Number(m?.sortOrder);
+        return Number.isFinite(val) && val > max ? val : max;
+      }, 0);
       reset({
         moduleId: "",
         moduleName: "",
@@ -193,6 +230,11 @@ const AddModules = ({
         images: [],
         hours: 0,
         topics: [],
+        sortOrder: maxOrder + 1,
+        loNumber: "",
+        nosCode: "",
+        syllabusVersion: "CTS 3.0",
+        isActive: true,
       });
       setImages([]);
       setEvalPoints([]);
@@ -268,34 +310,46 @@ const AddModules = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
               {/* Module ID */}
-              <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                <LayoutGrid className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-                Module ID *
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <LayoutGrid className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+                  Module ID *
+                </label>
+                {isEditing && (
+                  <button
+                    type="button"
+                    onClick={() => setAllowRenameId((prev) => !prev)}
+                    className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    {allowRenameId ? "Lock ID" : "Rename ID"}
+                  </button>
+                )}
+              </div>
               <input
                 {...register("moduleId", {
                   required: "Module ID is required",
                   onChange: (e) => {
-                    e.target.value = e.target.value.toUpperCase(); // Transform to uppercase
+                    e.target.value = e.target.value.toUpperCase();
                   },
                   validate: (value) => {
-                    const upperCaseValue = value.toUpperCase();
-                    // Only check for duplicates if adding a new module
-                    if (!isEditing) {
-                      return (
-                        !newModules.some(
-                          (module) =>
-                            module.moduleId.toUpperCase() === upperCaseValue
-                        ) || "Module ID already exists!"
-                      );
-                    }
-                    return true;
+                    const upperCaseValue = String(value || "").trim().toUpperCase();
+                    const duplicate = newModules.some(
+                      (module) =>
+                        module.moduleId.toUpperCase() === upperCaseValue &&
+                        (!editingModuleDoc || module.$id !== editingModuleDoc.$id)
+                    );
+                    return !duplicate || "Module ID already exists!";
                   },
                 })}
-                disabled={isEditing}
-                className="w-full p-2.5 border rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-colors dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
-                placeholder="Enter module ID"
+                disabled={isEditing && !allowRenameId}
+                className="w-full p-2.5 border rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-colors dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700 disabled:opacity-70"
+                placeholder="Enter module ID (e.g. M1, P12)"
               />
+              {isEditing && allowRenameId && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  Renaming updates this module and syncs linked questions & batch game settings automatically.
+                </p>
+              )}
               {errors.moduleId && (
                 <span className="text-red-500 text-sm flex items-center gap-1 dark:text-red-400">
                   <X className="w-4 h-4" />
@@ -367,6 +421,71 @@ const AddModules = ({
                   {errors.assessmentCriteria.message}
                 </span>
               )}
+            </div>
+
+            {/* Syllabus Order & Metadata */}
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                Sort Order (Syllabus Sequence)
+              </label>
+              <input
+                type="number"
+                min="0"
+                {...register("sortOrder")}
+                className="w-full p-2.5 border rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-colors dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
+                placeholder="e.g. 1"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                Syllabus Version
+              </label>
+              <input
+                type="text"
+                {...register("syllabusVersion")}
+                className="w-full p-2.5 border rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-colors dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
+                placeholder="e.g. CTS 3.0"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                LO Number (Optional)
+              </label>
+              <input
+                type="text"
+                {...register("loNumber")}
+                className="w-full p-2.5 border rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-colors dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
+                placeholder="e.g. LO 1"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                NOS Code (Optional)
+              </label>
+              <input
+                type="text"
+                {...register("nosCode")}
+                className="w-full p-2.5 border rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-colors dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
+                placeholder="e.g. ELE/N9470"
+              />
+            </div>
+
+            <div className="md:col-span-2 flex items-center gap-2.5 pt-1">
+              <input
+                type="checkbox"
+                id="module-is-active"
+                {...register("isActive")}
+                className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              />
+              <label
+                htmlFor="module-is-active"
+                className="text-sm font-medium text-gray-700 dark:text-gray-300 cursor-pointer"
+              >
+                Active in syllabus (uncheck to archive without breaking existing question links)
+              </label>
             </div>
 
             {/* Module Description */}
