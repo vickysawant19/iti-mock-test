@@ -4,7 +4,7 @@
  */
 
 export const APP_VERSION =
-  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.1.0";
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.1.1";
 
 export const RELEASE_TRACK = APP_VERSION.split(".").slice(0, 2).join(".");
 

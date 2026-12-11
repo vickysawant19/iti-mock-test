@@ -1,16 +1,15 @@
 {
-  "latestVersion": "2.1.0",
-  "versionCode": 210,
+  "latestVersion": "2.1.1",
+  "versionCode": 211,
   "minRequiredVersion": "1.0.0",
-  "releaseDate": "2026-12-10",
+  "releaseDate": "2026-12-11",
   "title": "New Update Available!",
-  "description": "ITI Mitra v2.1.0 is ready with attendance register upgrades, faster loading, and stronger data reliability.",
+  "description": "ITI Mitra v2.1.1 is ready with DVET Progress Cards, bulk Leave Record PDF downloads, trainee profile completion prompts, and faster batch loading.",
   "features": [
-    "Attendance Register: compact mode, CL/SL/SPL totals, and duplicate or holiday warning flags",
-    "Month-grouped pending attendance verification to prevent accidental approvals",
-    "Double-click student row shortcut for quick monthly attendance details",
-    "Reduced API calls on attendance marking for faster performance",
-    "Race-safe profile, gamification, and attendance sync with unique-constraint protection"
+    "DVET Appendix A two-page Progress Cards with Daily Diary sequential practical weeks & quarterly sessional tables",
+    "Leave Records multi-page continuation layout fix and whole-batch bulk PDF download with Pause/Cancel controls",
+    "Trainee profile support for Mother's Name, Religion, Category, Qualification, and Aadhar No. with guided step prompts",
+    "Code-split and cached Batch Records tabs for faster navigation and lower API usage"
   ],
   "apkUrl": "https://itimitra.in/itimitra.apk",
   "forceUpdate": false
