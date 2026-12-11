@@ -17,6 +17,11 @@ import { store } from "./store/store";
 import authService from "@/services/auth/auth.service";
 import userProfileService from "@/services/auth/userProfileService";
 import Navbar from "./components/navbar/Navbar";
+import DesktopSidebar from "./components/navbar/DesktopSidebar";
+import {
+  readInitialSidebarCollapsed,
+  SIDEBAR_STORAGE_KEY,
+} from "./components/navbar/useNavMenuState";
 import { Analytics } from "@vercel/analytics/react";
 import { usePresence } from "./hooks/usePresence";
 
@@ -31,6 +36,20 @@ import { checkProfileCompletion } from "./utils/profileCompletion";
 function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    readInitialSidebarCollapsed,
+  );
+  const handleToggleSidebar = React.useCallback(() => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage write errors in restricted contexts
+      }
+      return next;
+    });
+  }, []);
   const [isSetupPromptDismissed, setIsSetupPromptDismissed] = useState(
     () => sessionStorage.getItem("dismissed_setup_prompt") === "true",
   );
@@ -48,6 +67,18 @@ function App() {
   usePresence();
 
   const isQuotaExceededPage = location.pathname === "/quota-exceeded";
+  const hideDesktopSidebar = [
+    "/login",
+    "/signup",
+    "/forget-password",
+    "/reset-pass",
+    "/quota-exceeded",
+    "/start-mock-test",
+  ].some(
+    (prefix) =>
+      location.pathname === prefix ||
+      location.pathname.startsWith(`${prefix}/`),
+  );
 
   const checkUserStatus = async () => {
     dispatch(addUser({ isLoading: true }));
@@ -328,17 +359,28 @@ function App() {
 
   return (
     <ThemeProvider defaultTheme="light" storageKey="app-theme">
-      <div className="bg-gray-100 w-full min-h-screen dark:bg-black">
+      <div className="bg-gray-100 w-full min-h-screen dark:bg-black flex">
         <NotificationModalManager />
-        {!isQuotaExceededPage && (
-          <Navbar
-            isNavOpen={isNavOpen}
-            setIsNavOpen={setIsNavOpen}
-            isLoading={isLoading}
+        {!isQuotaExceededPage && !hideDesktopSidebar && (
+          <DesktopSidebar
+            collapsed={isSidebarCollapsed}
+            onToggleCollapse={handleToggleSidebar}
           />
         )}
 
-        {showSetupPrompt && (
+        <div className="flex-1 min-w-0 flex flex-col min-h-screen transition-all duration-200 ease-out motion-reduce:transition-none">
+          {!isQuotaExceededPage && (
+            <Navbar
+              isNavOpen={isNavOpen}
+              setIsNavOpen={setIsNavOpen}
+              isLoading={isLoading}
+              isSidebarCollapsed={isSidebarCollapsed}
+              hideDesktopSidebar={hideDesktopSidebar}
+            />
+          )}
+
+          <main className="flex-1 min-w-0">
+            {showSetupPrompt && (
           <div
             className="mx-auto w-full max-w-7xl px-3 pt-3 sm:px-5 lg:px-8"
             role="status"
@@ -451,13 +493,15 @@ function App() {
           </div>
         )}
 
-        <div className="mx-auto">
-          <React.Suspense fallback={<PageFallbackLoader />}>
-            <Outlet />
-          </React.Suspense>
-          <ToastContainer />
-          <MissingProfileDetailsModal />
-          <AppUpdateNotifier />
+            <div className="mx-auto">
+              <React.Suspense fallback={<PageFallbackLoader />}>
+                <Outlet />
+              </React.Suspense>
+              <ToastContainer />
+              <MissingProfileDetailsModal />
+              <AppUpdateNotifier />
+            </div>
+          </main>
         </div>
 
         {import.meta.env.PROD && <Analytics />}

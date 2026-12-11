@@ -18,6 +18,7 @@ import batchService from "@/services/batch/batchService";
 import batchStudentService from "@/services/batch/batchStudentService";
 
 import BatchHeader from "./components/BatchHeader";
+import TabNavigation from "./components/TabNavigation";
 import LoadingState from "./components/LoadingState";
 import EmptyState from "./components/EmptyState";
 import FeaturePlaceholder from "./components/FeaturePlaceholder";
@@ -262,12 +263,9 @@ const ViewBatch = () => {
         selectedBatchData={data.selectedBatchData}
         tradeData={tradeData}
         studentCount={data.students?.length}
-        tabs={TABS}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
       />
 
-      <div className="w-full px-2 sm:px-4 md:px-6 lg:px-8 mt-6">
+      <div className="w-full px-2 sm:px-4 md:px-6 lg:px-8 mt-4 sm:mt-5">
         {loadingStates.batchData && (
           <div className="flex flex-col items-center justify-center py-40">
             <Loader2 className="w-12 h-12 animate-spin text-blue-500 mb-4" />
@@ -293,8 +291,16 @@ const ViewBatch = () => {
         )}
 
         {!loadingStates.batchData && data.selectedBatchData && (
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <Suspense fallback={<LoadingState />}>{renderContent()}</Suspense>
+          <div className="flex flex-col lg:flex-row items-start gap-4 lg:gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <TabNavigation
+              tabs={TABS}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              studentCount={data.students?.length}
+            />
+            <div className="flex-1 min-w-0 w-full">
+              <Suspense fallback={<LoadingState />}>{renderContent()}</Suspense>
+            </div>
           </div>
         )}
       </div>
