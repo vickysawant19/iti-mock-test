@@ -1,180 +1,41 @@
-import mockTestService from "@/services/academic/mocktest.service";
-import moduleServices from "@/services/academic/moduleServices";
-import subjectService from "@/services/academic/subjectService";
-import { Query } from "appwrite";
-import React, { useEffect, useState, useMemo } from "react";
+/* eslint-disable react/prop-types */
+import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import AssignmentHeader from "./components/AssignmentHeader";
 import AssignmentFilters from "./components/AssignmentFilters";
 import AssignmentTabsAndControls from "./components/AssignmentTabsAndControls";
 import PaginationControls from "./components/PaginationControls";
 import ScoreTable from "./components/ScoreTable";
-import AnalyticsView from "./components/AnalyticsView";
-import StudentDetailsModal from "./components/StudentDetailsModal";
 import Legend from "./components/Legend";
 import ErrorMessage from "./components/ErrorMessage";
-import { sortModulesBySyllabusOrder } from "@/utils/moduleHelpers";
+import LoadingState from "../../components/LoadingState";
+import { useAssignmentData } from "./hooks/useAssignmentData";
+
+const AnalyticsView = lazy(() => import("./components/AnalyticsView"));
+const StudentDetailsModal = lazy(() => import("./components/StudentDetailsModal"));
 
 const Assignment = ({ students = [], batchData }) => {
-  // State management (Hooks MUST be called unconditionally at top of component)
-  const [subjectData, setSubjectData] = useState({
-    data: [],
-    selectedSubject: null,
-  });
+  const {
+    subjectData,
+    year,
+    modules,
+    pagination,
+    assignmentScore,
+    error,
+    totalPages,
+    handleSubjectChange,
+    handleYearChange,
+    handlePageChange,
+  } = useAssignmentData({ students, batchData });
 
-  const [year, setYear] = useState({
-    data: ["FIRST", "SECOND"],
-    selectedYear: null,
-  });
-
-  const [modules, setModules] = useState({
-    data: [],
-    selectedModule: null,
-  });
-
-  const [pagination, setPagination] = useState({
-    currentPage: 1,
-    pageSize: 30,
-    totalItems: 0,
-    isLoading: false,
-  });
-
-  const [assignmentScore, setAssignmentsScore] = useState([]);
-  const [error, setError] = useState(null);
-  const [activeTab, setActiveTab] = useState("table"); // 'table' or 'analytics'
+  const [activeTab, setActiveTab] = useState("table");
   const [searchTerm, setSearchTerm] = useState("");
   const [scoreFilter, setScoreFilter] = useState("");
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
-  // Fetch subjects on component mount
-  useEffect(() => {
-    const fetchSubjects = async () => {
-      try {
-        setError(null);
-        const response = await subjectService.listAllSubjects();
-        setSubjectData((prev) => ({
-          ...prev,
-          data: response || [],
-        }));
-      } catch (error) {
-        console.error("Error fetching subjects:", error);
-        setError("Failed to load subjects");
-      }
-    };
-
-    fetchSubjects();
-  }, []);
-
-  // Fetch modules when subject, year, or batch changes
-  useEffect(() => {
-    const fetchModules = async () => {
-      if (!subjectData.selectedSubject || !year.selectedYear || !batchData) {
-        setModules({ data: [], selectedModule: null });
-        setAssignmentsScore([]);
-        return;
-      }
-
-      try {
-        setError(null);
-        setPagination((prev) => ({ ...prev, isLoading: true }));
-        const effectiveTradeId = batchData.tradeId?.$id || batchData.tradeId;
-
-        const data = await moduleServices.getNewModulesData(
-          effectiveTradeId,
-          subjectData.selectedSubject.$id,
-          year.selectedYear
-        );
-
-        setModules({
-          data: sortModulesBySyllabusOrder(data),
-          selectedModule: null,
-        });
-
-        setPagination((prev) => ({
-          ...prev,
-          currentPage: 1,
-          totalItems: (data || []).length,
-          isLoading: false,
-        }));
-      } catch (error) {
-        console.error("Error fetching modules:", error);
-        setError("Failed to load modules");
-        setModules({ data: [], selectedModule: null });
-        setPagination((prev) => ({ ...prev, isLoading: false }));
-      }
-    };
-
-    fetchModules();
-  }, [subjectData.selectedSubject, year.selectedYear, batchData]);
-
-  // Fetch assignment scores when modules or page changes
-  useEffect(() => {
-    const fetchAssignmentsScore = async () => {
-      if (!modules.data || modules.data.length === 0 || !students?.length) {
-        setAssignmentsScore([]);
-        return;
-      }
-
-      setPagination((prev) => ({ ...prev, isLoading: true }));
-
-      try {
-        setError(null);
-        const studentsIds = students.map((st) => st.userId);
-
-        // Calculate pagination
-        const startIndex = (pagination.currentPage - 1) * pagination.pageSize;
-        const endIndex = startIndex + pagination.pageSize;
-        const paginatedModules = modules.data.slice(startIndex, endIndex);
-
-        const assessmentPaperIds = paginatedModules
-          .map((m) => m.assessmentPaperId)
-          .filter((id) => id && typeof id === "string" && id.trim() !== "");
-
-        let paperData = [];
-        if (assessmentPaperIds.length > 0) {
-          paperData = await mockTestService.listQuestions([
-            Query.equal("paperId", assessmentPaperIds),
-            Query.orderDesc("$updatedAt"),
-            Query.equal("userId", studentsIds),
-            Query.select(["$id", "paperId", "userName", "userId", "score"]),
-          ]);
-        }
-
-        // Group papers by paperId for O(1) lookup
-        const paperMap = new Map();
-        (paperData || []).forEach((paper) => {
-          if (!paperMap.has(paper.paperId)) {
-            paperMap.set(paper.paperId, []);
-          }
-          paperMap.get(paper.paperId).push(paper);
-        });
-
-        // Map modules with their scores
-        const assessmentDataWithScores = paginatedModules.map((m) => ({
-          moduleId: m.moduleId,
-          moduleName: m.moduleName,
-          assessmentPaperId: m.assessmentPaperId,
-          scores: paperMap.get(m.assessmentPaperId) || [],
-        }));
-
-        setAssignmentsScore(assessmentDataWithScores);
-      } catch (error) {
-        console.error("Error fetching assignment scores:", error);
-        setError("Failed to load assignment scores");
-        setAssignmentsScore([]);
-      } finally {
-        setPagination((prev) => ({ ...prev, isLoading: false }));
-      }
-    };
-
-    fetchAssignmentsScore();
-  }, [modules.data, pagination.currentPage, students]);
-
-  // Create optimized score lookup map
   const scoreMap = useMemo(() => {
     const map = new Map();
-
     assignmentScore.forEach((assignment) => {
       const userScoreMap = new Map();
       assignment.scores.forEach((score) => {
@@ -182,11 +43,9 @@ const Assignment = ({ students = [], batchData }) => {
       });
       map.set(assignment.assessmentPaperId, userScoreMap);
     });
-
     return map;
   }, [assignmentScore]);
 
-  // Calculate student statistics
   const studentStats = useMemo(() => {
     return students.map((student) => {
       let total = 0;
@@ -213,13 +72,11 @@ const Assignment = ({ students = [], batchData }) => {
     });
   }, [students, assignmentScore, scoreMap]);
 
-  // Filtered and sorted students
   const filteredStudents = useMemo(() => {
-    let filtered = studentStats.filter((student) => {
+    const q = searchTerm.toLowerCase();
+    const filtered = studentStats.filter((student) => {
       const name = student.userName || student.name || "";
-      const matchesSearch = name
-        .toLowerCase()
-        .includes(searchTerm.toLowerCase());
+      const matchesSearch = name.toLowerCase().includes(q);
 
       if (scoreFilter) {
         const hasScore = assignmentScore.some((assignment) => {
@@ -248,7 +105,6 @@ const Assignment = ({ students = [], batchData }) => {
           aVal = parseFloat(a.average);
           bVal = parseFloat(b.average);
         } else {
-          // Sort by specific module
           const aScore = scoreMap.get(sortConfig.key)?.get(a.userId);
           const bScore = scoreMap.get(sortConfig.key)?.get(b.userId);
           aVal = aScore ? aScore.score : -1;
@@ -262,55 +118,27 @@ const Assignment = ({ students = [], batchData }) => {
     }
 
     return filtered;
-  }, [
-    studentStats,
-    searchTerm,
-    scoreFilter,
-    sortConfig,
-    assignmentScore,
-    scoreMap,
-  ]);
+  }, [studentStats, searchTerm, scoreFilter, sortConfig, assignmentScore, scoreMap]);
 
-  // Handlers
-  const handleSubjectChange = (e) => {
-    const selectedId = e.target.value;
-    const selected = subjectData.data.find((item) => item.$id === selectedId);
-    setSubjectData((prev) => ({ ...prev, selectedSubject: selected || null }));
-    setAssignmentsScore([]);
-    setPagination((prev) => ({ ...prev, currentPage: 1 }));
-  };
-
-  const handleYearChange = (e) => {
-    setYear((prev) => ({ ...prev, selectedYear: e.target.value || null }));
-    setAssignmentsScore([]);
-    setPagination((prev) => ({ ...prev, currentPage: 1 }));
-  };
-
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages) {
-      setPagination((prev) => ({ ...prev, currentPage: newPage }));
-    }
-  };
-
-  const handleSort = (key) => {
+  const handleSort = useCallback((key) => {
     setSortConfig((prev) => ({
       key,
       direction: prev.key === key && prev.direction === "asc" ? "desc" : "asc",
     }));
-  };
+  }, []);
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     setSearchTerm("");
     setScoreFilter("");
     setSortConfig({ key: null, direction: "asc" });
-  };
+  }, []);
 
-  const handleStudentClick = (student) => {
+  const handleStudentClick = useCallback((student) => {
     setSelectedStudent(student);
     setShowModal(true);
-  };
+  }, []);
 
-  const handleExport = () => {
+  const handleExport = useCallback(() => {
     let csv = "Student Name,";
     csv += assignmentScore.map((a) => a.moduleId).join(",");
     csv += ",Average,Completed,Total\n";
@@ -337,19 +165,20 @@ const Assignment = ({ students = [], batchData }) => {
     a.download = "assignment_scores.csv";
     a.click();
     window.URL.revokeObjectURL(url);
-  };
+  }, [assignmentScore, filteredStudents, scoreMap]);
 
-  // Helper function to get student score
-  const getStudentScore = (assessmentPaperId, userId) => {
-    return scoreMap.get(assessmentPaperId)?.get(userId);
-  };
+  const getStudentScore = useCallback(
+    (assessmentPaperId, userId) => scoreMap.get(assessmentPaperId)?.get(userId),
+    [scoreMap]
+  );
 
-  // Analytics data
-  const topPerformers = useMemo(() => {
-    return [...studentStats]
-      .sort((a, b) => parseFloat(b.average) - parseFloat(a.average))
-      .slice(0, 10);
-  }, [studentStats]);
+  const topPerformers = useMemo(
+    () =>
+      [...studentStats]
+        .sort((a, b) => parseFloat(b.average) - parseFloat(a.average))
+        .slice(0, 10),
+    [studentStats]
+  );
 
   const moduleAverages = useMemo(() => {
     return assignmentScore.map((assignment) => {
@@ -385,7 +214,7 @@ const Assignment = ({ students = [], batchData }) => {
         if (score && score.score !== null) {
           dist[score.score.toString()]++;
         } else {
-          dist["NA"]++;
+          dist.NA++;
         }
       });
     });
@@ -393,13 +222,9 @@ const Assignment = ({ students = [], batchData }) => {
     return dist;
   }, [students, assignmentScore, scoreMap]);
 
-  // Calculations
-  const totalPages =
-    Math.ceil(pagination.totalItems / pagination.pageSize) || 1;
   const hasData = subjectData.selectedSubject && year.selectedYear;
-
-  const hasValidStudents = students && Array.isArray(students) && students.length > 0;
-  const hasBatchData = batchData && (batchData.tradeId || batchData.$id);
+  const hasValidStudents = Array.isArray(students) && students.length > 0;
+  const hasBatchData = Boolean(batchData && (batchData.tradeId || batchData.$id));
 
   if (!hasBatchData) {
     return (
@@ -421,7 +246,7 @@ const Assignment = ({ students = [], batchData }) => {
 
   return (
     <div className="min-h-screen">
-      <div className="">
+      <div>
         <AssignmentHeader
           students={students}
           assignmentScore={assignmentScore}
@@ -470,84 +295,30 @@ const Assignment = ({ students = [], batchData }) => {
         )}
 
         {activeTab === "analytics" && assignmentScore.length > 0 && (
-          <AnalyticsView
-            topPerformers={topPerformers}
-            moduleAverages={moduleAverages}
-            scoreDistribution={scoreDistribution}
-            handleStudentClick={handleStudentClick}
-          />
+          <Suspense fallback={<LoadingState />}>
+            <AnalyticsView
+              topPerformers={topPerformers}
+              moduleAverages={moduleAverages}
+              scoreDistribution={scoreDistribution}
+              handleStudentClick={handleStudentClick}
+            />
+          </Suspense>
         )}
 
         {assignmentScore.length > 0 && activeTab === "table" && <Legend />}
       </div>
 
-      <StudentDetailsModal
-        showModal={showModal}
-        setShowModal={setShowModal}
-        selectedStudent={selectedStudent}
-        assignmentScore={assignmentScore}
-        getStudentScore={getStudentScore}
-      />
-
-      <style jsx>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-
-        @keyframes slideDown {
-          from {
-            opacity: 0;
-            transform: translateY(-20px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-
-        @keyframes slideUp {
-          from {
-            opacity: 0;
-            transform: translateY(50px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-
-        @keyframes gradient {
-          0%,
-          100% {
-            background-position: 0% 50%;
-          }
-          50% {
-            background-position: 100% 50%;
-          }
-        }
-
-        .animate-fadeIn {
-          animation: fadeIn 0.3s ease-out;
-        }
-
-        .animate-slideDown {
-          animation: slideDown 0.3s ease-out;
-        }
-
-        .animate-slideUp {
-          animation: slideUp 0.3s ease-out;
-        }
-
-        .animate-gradient {
-          background-size: 200% 200%;
-          animation: gradient 15s ease infinite;
-        }
-      `}</style>
+      {showModal && (
+        <Suspense fallback={null}>
+          <StudentDetailsModal
+            showModal={showModal}
+            setShowModal={setShowModal}
+            selectedStudent={selectedStudent}
+            assignmentScore={assignmentScore}
+            getStudentScore={getStudentScore}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

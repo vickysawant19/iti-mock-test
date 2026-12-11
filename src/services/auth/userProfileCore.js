@@ -6,6 +6,13 @@ import {
   sanitizeEmail,
 } from "../../utils/appwriteIdempotency.js";
 import { normalizePhoneInt } from "../../utils/phoneUtils.js";
+import { normalizeAadharNumber } from "../../utils/profileCompletion.js";
+
+function cleanOptionalText(val) {
+  if (val === null || val === undefined) return null;
+  const trimmed = String(val).trim();
+  return trimmed ? trimmed : null;
+}
 
 /**
  * Normalizes a full or partial userProfile write payload so email is never ""
@@ -30,6 +37,11 @@ export function buildUserProfilePayload(data = {}, { includeDefaults = false } =
     payload.userId = data.userId ? String(data.userId) : null;
     payload.userName = data.userName || null;
     payload.specialization = data.specialization || [];
+    payload.motherName = cleanOptionalText(data.motherName);
+    payload.religion = cleanOptionalText(data.religion);
+    payload.category = cleanOptionalText(data.category);
+    payload.qualification = cleanOptionalText(data.qualification);
+    payload.aadharNo = cleanOptionalText(normalizeAadharNumber(data.aadharNo));
     payload.onboardingStep = data.onboardingStep ?? 0;
     payload.isProfileComplete = Boolean(data.isProfileComplete ?? false);
     return payload;
@@ -49,6 +61,13 @@ export function buildUserProfilePayload(data = {}, { includeDefaults = false } =
   if ("userName" in data) payload.userName = data.userName || null;
   if ("role" in data) payload.role = data.role || null;
   if ("specialization" in data) payload.specialization = data.specialization || [];
+  if ("motherName" in data) payload.motherName = cleanOptionalText(data.motherName);
+  if ("religion" in data) payload.religion = cleanOptionalText(data.religion);
+  if ("category" in data) payload.category = cleanOptionalText(data.category);
+  if ("qualification" in data) payload.qualification = cleanOptionalText(data.qualification);
+  if ("aadharNo" in data) {
+    payload.aadharNo = cleanOptionalText(normalizeAadharNumber(data.aadharNo));
+  }
   if ("onboardingStep" in data && data.onboardingStep !== undefined) {
     payload.onboardingStep = data.onboardingStep;
   }

@@ -1,285 +1,333 @@
-import React, { useState, useEffect } from "react";
-import batchService from "@/services/batch/batchService";
+/* eslint-disable react/prop-types */
+import { useCallback, useEffect, useState } from "react";
+import { Save, X } from "lucide-react";
+import { toast } from "react-toastify";
 import LoadingState from "../../components/LoadingState";
+import {
+  buildWeeklyJobRows,
+  computeRowTotal,
+  loadStoredProgressCard,
+  saveStoredProgressCard,
+} from "./progressCardHelpers";
+import EditMetaTab from "./components/edit/EditMetaTab";
+import EditWeeklyJobsTab from "./components/edit/EditWeeklyJobsTab";
+import EditMonthlyTestsTab from "./components/edit/EditMonthlyTestsTab";
+import EditQuarterlyTab from "./components/edit/EditQuarterlyTab";
+
+const TABS = [
+  { id: "meta", label: "Trainee Details" },
+  { id: "weekly", label: "Weekly Jobs (Front)" },
+  { id: "monthly", label: "Monthly Tests (Back)" },
+  { id: "quarterly", label: "Quarterly Sessional (Back)" },
+];
 
 const EditProgressCard = ({
   progressData,
   setProgressdata,
   setEditMode,
-  setBatchData,
   batchData,
 }) => {
   const [selectedPage, setSelectedPage] = useState(0);
-  const [formData, setFormData] = useState([]);
+  const [activeSubTab, setActiveSubTab] = useState("monthly");
+  const [metaForm, setMetaForm] = useState({});
+  const [weeklyForm, setWeeklyForm] = useState([]);
+  const [weeklyCustomized, setWeeklyCustomized] = useState(false);
+  const [monthlyForm, setMonthlyForm] = useState([]);
+  const [quarterlyForm, setQuarterlyForm] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Initialize form data when component mounts or progressData changes
   useEffect(() => {
-    if (progressData?.pages && progressData.pages.length > 0) {
-      initializeFormData();
-    }
+    const page = progressData?.pages?.[selectedPage];
+    if (!page) return;
+    setMetaForm({ ...(page.meta || progressData.meta || {}) });
+    setWeeklyCustomized(Boolean(page.weeklyCustomized));
+    setWeeklyForm(
+      (page.weeklyRows || []).map((r) => ({
+        monthYear: r.monthYear || "",
+        weekNo: r.weekNo || "",
+        jobExercise: r.jobExercise || "",
+        grade: r.grade || "",
+        remark: r.remark || "",
+      }))
+    );
+    setMonthlyForm(
+      (page.monthlyTestRows || []).map((r) => ({
+        ...r,
+        pr: r.pr ?? "",
+        tt: r.tt ?? "",
+        es: r.es ?? "",
+        wcal: r.wcal ?? "",
+        engDrg: r.engDrg ?? "",
+        remark: r.remark ?? "",
+      }))
+    );
+    setQuarterlyForm(
+      (page.quarterlyRows || []).map((q) => ({
+        ...q,
+        lossOfTrainee: q.lossOfTrainee ?? "",
+        extraHours: q.extraHours ?? "",
+        progressLoss: q.progressLoss ?? "",
+        prt: q.prt ?? "",
+        tt: q.tt ?? "",
+        wcal: q.wcal ?? "",
+        engDrg: q.engDrg ?? "",
+        remark: q.remark ?? "",
+      }))
+    );
   }, [progressData, selectedPage]);
 
-  const calculateMarks = (presentDays, absentDays, min, max) => {
-    if (presentDays === 0) return "";
-    const totalDays = presentDays + absentDays;
-    const attendanceRatio = totalDays === 0 ? 0 : presentDays / totalDays;
+  const handleMetaFieldChange = useCallback((key, val) => {
+    setMetaForm((prev) => ({ ...prev, [key]: val }));
+  }, []);
 
-    // Scale marks based on attendance ratio
-    const marks = min + (max - min) * attendanceRatio;
+  const handleMonthlyChange = useCallback((idx, field, val) => {
+    setMonthlyForm((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const next = { ...row, [field]: val };
+        next.total = computeRowTotal([
+          next.pr,
+          next.tt,
+          next.es,
+          next.wcal,
+          next.engDrg,
+        ]);
+        return next;
+      })
+    );
+  }, []);
 
-    // Round it to nearest integer for realism
-    return Math.round(marks);
-  };
+  const handleQuarterlyChange = useCallback((idx, field, val) => {
+    setQuarterlyForm((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const next = { ...row, [field]: val };
+        next.total = computeRowTotal([next.prt, next.tt, next.wcal, next.engDrg]);
+        return next;
+      })
+    );
+  }, []);
 
-  const initializeFormData = () => {
-    const pageData = progressData.pages[selectedPage] || [];
+  const handleWeeklyChange = useCallback((idx, field, val) => {
+    if (field === "monthYear" || field === "weekNo" || field === "jobExercise") {
+      setWeeklyCustomized(true);
+    }
+    setWeeklyForm((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: val } : row))
+    );
+  }, []);
 
-    const initializedData = pageData?.data?.map((monthEntry) => {
-      const [month, data] = monthEntry;
-      const { presentDays = 0, absentDays = 0 } = data;
+  const addWeeklyRow = useCallback(() => {
+    setWeeklyCustomized(true);
+    setWeeklyForm((prev) => [
+      ...prev,
+      { monthYear: "", weekNo: "", jobExercise: "", grade: "", remark: "" },
+    ]);
+  }, []);
 
-      return {
-        ...data,
-        month,
-        theory: data.theory || calculateMarks(presentDays, absentDays, 80, 95),
-        practical:
-          data.practical || calculateMarks(presentDays, absentDays, 200, 245),
-      };
+  const removeWeeklyRow = useCallback((idx) => {
+    setWeeklyCustomized(true);
+    setWeeklyForm((prev) => prev.filter((_, i) => i !== idx));
+  }, []);
+
+  const syncWeeklyFromDiary = useCallback(() => {
+    const currentPage = progressData?.pages?.[selectedPage];
+    if (!currentPage) return;
+    const synced = buildWeeklyJobRows({
+      diaryEntries: progressData.diaryEntries || [],
+      savedWeeklyRows: weeklyForm,
+      weeklyCustomized: false,
+      sessionStartDate: currentPage.sessionStartDate || batchData?.start_date,
+      sessionEndDate: currentPage.sessionEndDate || batchData?.end_date,
+      minRows: 52,
     });
+    setWeeklyCustomized(false);
+    setWeeklyForm(synced);
+    toast.info("Synced weekly practicals from Daily Diary.");
+  }, [progressData, selectedPage, weeklyForm, batchData]);
 
-    setFormData(initializedData);
-  };
+  if (!progressData || !progressData.pages) {
+    return <LoadingState />;
+  }
 
-  const handleInputChange = (index, field, value) => {
-    const updatedFormData = [...formData];
-    updatedFormData[index][field] =
-      field === "theory" || field === "practical"
-        ? value
-        : parseInt(value) || 0;
-    setFormData(updatedFormData);
-  };
-
-  const handlePageChange = (e) => {
-    setSelectedPage(parseInt(e.target.value));
-  };
-
-  const handleSave = async () => {
+  const handleSave = () => {
+    setIsSaving(true);
     try {
-      setIsSaving(true);
-      // Create a copy of the original progressData
+      const currentPage = progressData.pages[selectedPage];
+      const sessionKey = currentPage.sessionId || `page_${selectedPage}`;
 
-      const updatedProgressData = { ...progressData };
+      const updatedWeekly = weeklyForm.map((r) => ({
+        monthYear: r.monthYear || "",
+        weekNo: r.weekNo || "",
+        jobExercise: r.jobExercise || "",
+        grade: r.grade || "",
+        remark: r.remark || "",
+      }));
 
-      // Update only the selected page with new form data
-      updatedProgressData.pages[selectedPage].data = formData.map((item) => {
-        // Create a new object without month property for storing in the array
-        const dataObj = { ...item };
-        delete dataObj.month;
-        return [item.month, dataObj];
-      });
+      const updatedMonthly = monthlyForm.map((r) => ({
+        ...r,
+        total: computeRowTotal([r.pr, r.tt, r.es, r.wcal, r.engDrg]),
+      }));
 
-      // Update local state
-      setProgressdata(updatedProgressData);
+      const updatedQuarterly = quarterlyForm.map((q) => ({
+        ...q,
+        total: computeRowTotal([q.prt, q.tt, q.wcal, q.engDrg]),
+      }));
 
-      // Prepare data for Appwrite update
-      // Get existing batchMarks array or initialize it
-      let batchMarks = [];
+      const existingStored =
+        loadStoredProgressCard(batchData?.$id, progressData.userId) || {};
+      const nextStored = {
+        ...existingStored,
+        meta: { ...(existingStored.meta || {}), ...metaForm },
+        sessions: {
+          ...(existingStored.sessions || {}),
+          [sessionKey]: {
+            meta: metaForm,
+            weeklyRows: updatedWeekly,
+            weeklyCustomized,
+            monthlyTests: updatedMonthly.map((r) => ({
+              srNo: r.srNo,
+              monthKey: r.monthKey,
+              pr: r.pr,
+              tt: r.tt,
+              es: r.es,
+              wcal: r.wcal,
+              engDrg: r.engDrg,
+              remark: r.remark,
+            })),
+            quarterlyAssessments: updatedQuarterly.map((q) => ({
+              quarterIndex: q.quarterIndex,
+              lossOfTrainee: q.lossOfTrainee,
+              extraHours: q.extraHours,
+              progressLoss: q.progressLoss,
+              prt: q.prt,
+              tt: q.tt,
+              wcal: q.wcal,
+              engDrg: q.engDrg,
+              remark: q.remark,
+            })),
+          },
+        },
+      };
 
-      // Try to parse existing batchMarks if they exist
-      if (batchData.batchMarks) {
-        try {
-          if (typeof batchData.batchMarks === "string") {
-            batchMarks = JSON.parse(batchData.batchMarks);
-          } else if (Array.isArray(batchData.batchMarks)) {
-            // Handle case where batchMarks might be an array of strings
-            batchMarks = batchData.batchMarks.map((item) =>
-              typeof item === "string" ? JSON.parse(item) : item
-            );
-          }
-        } catch (e) {
-          console.log("Error parsing batchMarks:", e);
-          batchMarks = [];
-        }
-      }
+      saveStoredProgressCard(batchData?.$id, progressData.userId, nextStored);
 
-      // Check if this user already exists in batchMarks
-      const existingUserIndex = batchMarks.findIndex(
-        (mark) => mark && mark.userId === progressData.userId
+      const nextPages = progressData.pages.map((p, i) =>
+        i === selectedPage
+          ? {
+              ...p,
+              meta: metaForm,
+              weeklyRows: updatedWeekly,
+              weeklyCustomized,
+              monthlyTestRows: updatedMonthly,
+              quarterlyRows: updatedQuarterly,
+            }
+          : p
       );
 
-      // Get existing marks for this user or initialize empty array
-      let existingMarks = [];
-      if (existingUserIndex !== -1 && batchMarks[existingUserIndex].marks) {
-        existingMarks = batchMarks[existingUserIndex].marks;
-      }
-
-      // Create formatted student data with only theory and practical marks for current page
-      const currentPageMarks = formData.map((item) => {
-        // Only include theory and practical fields
-        const markData = {
-          theory: item.theory !== "" ? item.theory : "",
-          practical: item.practical !== "" ? item.practical : "",
-        };
-
-        return [item.month, markData];
+      setProgressdata({
+        ...progressData,
+        meta: metaForm,
+        pages: nextPages,
       });
 
-      // Merge existing marks with new marks
-      const mergedMarks = [...existingMarks];
-
-      // Update or add new marks
-      currentPageMarks.forEach(([month, markData]) => {
-        // Check if month already exists in marks
-        const existingMonthIndex = mergedMarks.findIndex(
-          ([existingMonth]) => existingMonth === month
-        );
-
-        if (existingMonthIndex !== -1) {
-          // Update existing month data
-          mergedMarks[existingMonthIndex] = [month, markData];
-        } else {
-          // Add new month data
-          mergedMarks.push([month, markData]);
-        }
-      });
-
-      // Update or add user data with merged marks
-      if (existingUserIndex !== -1) {
-        // Update existing user's data
-        batchMarks[existingUserIndex] = {
-          userId: progressData.userId,
-          marks: mergedMarks,
-        };
-      } else {
-        // Add new user data
-        batchMarks.push({
-          userId: progressData.userId,
-          marks: mergedMarks,
-        });
-      }
-
-      // Stringify each item in the batchMarks array
-      const stringifiedBatchMarks = batchMarks.map((item) =>
-        JSON.stringify(item)
-      );
-
-      // Update batch data in Appwrite
-      const updatedBatch = await batchService.updateBatch(batchData.$id, {
-        batchMarks: stringifiedBatchMarks,
-      });
-
-      // Update local batch data state with marks
-      setBatchData(updatedBatch);
-
-      // Exit edit mode
+      toast.success("Progress card updated!");
       setEditMode(false);
     } catch (error) {
-      console.log("Error saving data:", error);
-      setEditMode(false);
+      console.error("Error saving progress card:", error);
+      toast.error("Failed to save progress card");
     } finally {
       setIsSaving(false);
     }
   };
 
-  // If progressData is not available yet, show loading
-  if (!progressData || !progressData.pages) {
-    return <LoadingState />;
-  }
-
   return (
-    <div className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-900 dark:shadow-none">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
-          Edit Progress
-        </h2>
-        <div className="flex items-center">
-          <label
-            htmlFor="pageSelect"
-            className="mr-2 text-gray-700 dark:text-gray-400"
+    <div className="bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm p-4 sm:p-6 space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-200 dark:border-gray-800">
+        <div>
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white">
+            Edit Progress Card — {progressData.userName}
+          </h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Attendance &amp; Daily Diary practical entries sync automatically; customize marks, grades, or details below.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {progressData.pages.length > 1 && (
+            <select
+              value={selectedPage}
+              onChange={(e) => setSelectedPage(Number(e.target.value))}
+              className="border rounded-md px-2.5 py-1.5 text-xs bg-white dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200"
+            >
+              {progressData.pages.map((p, idx) => (
+                <option key={p.sessionId || idx} value={idx}>
+                  {p.sessionName || `Session ${idx + 1}`}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => setEditMode(false)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
           >
-            Select Page:
-          </label>
-          <select
-            id="pageSelect"
-            className="border rounded-md p-2 bg-white text-gray-800 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700"
-            value={selectedPage}
-            onChange={handlePageChange}
+            <X className="w-3.5 h-3.5" />
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleSave}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60"
           >
-            {progressData.pages.map((_, index) => (
-              <option key={index} value={index}>
-                Page {index + 1}
-              </option>
-            ))}
-          </select>
+            <Save className="w-3.5 h-3.5" />
+            {isSaving ? "Saving..." : "Save Changes"}
+          </button>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="bg-gray-100 dark:bg-gray-800">
-              <th className="border p-3 text-left text-gray-800 dark:text-gray-300">
-                Month
-              </th>
-              <th className="border p-3 text-left text-gray-800 dark:text-gray-300">
-                Theory Marks
-              </th>
-              <th className="border p-3 text-left text-gray-800 dark:text-gray-300">
-                Practical Marks
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {formData.map((item, index) => (
-              <tr
-                key={index}
-                className={
-                  index % 2 === 0
-                    ? "bg-gray-50 dark:bg-gray-800"
-                    : "bg-white dark:bg-gray-900"
-                }
-              >
-                <td className="border p-3 text-gray-800 dark:text-gray-300">
-                  {item.month}
-                </td>
-                <td className="border p-3">
-                  <input
-                    type="number"
-                    className="w-full p-2 border rounded-md bg-gray-50 focus:bg-white dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
-                    value={item.theory}
-                    onChange={(e) =>
-                      handleInputChange(index, "theory", e.target.value)
-                    }
-                    placeholder="Enter theory marks"
-                  />
-                </td>
-                <td className="border p-3">
-                  <input
-                    type="number"
-                    className="w-full p-2 border rounded-md bg-gray-50 focus:bg-white dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700 dark:focus:bg-gray-700"
-                    value={item.practical}
-                    onChange={(e) =>
-                      handleInputChange(index, "practical", e.target.value)
-                    }
-                    placeholder="Enter practical marks"
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* Sub-tabs */}
+      <div className="flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveSubTab(t.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              activeSubTab === t.id
+                ? "bg-blue-600 text-white"
+                : "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      <div className="mt-6 flex justify-end">
-        <button
-          disabled={isSaving}
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors dark:bg-blue-500 dark:hover:bg-blue-600"
-          onClick={handleSave}
-        >
-          {isSaving ? "Saving... " : "Save Changes"}
-        </button>
-      </div>
+      {activeSubTab === "meta" && (
+        <EditMetaTab metaForm={metaForm} onChangeField={handleMetaFieldChange} />
+      )}
+
+      {activeSubTab === "weekly" && (
+        <EditWeeklyJobsTab
+          weeklyForm={weeklyForm}
+          weeklyCustomized={weeklyCustomized}
+          onSyncFromDiary={syncWeeklyFromDiary}
+          onAddRow={addWeeklyRow}
+          onChangeRow={handleWeeklyChange}
+          onRemoveRow={removeWeeklyRow}
+        />
+      )}
+
+      {activeSubTab === "monthly" && (
+        <EditMonthlyTestsTab monthlyForm={monthlyForm} onChangeRow={handleMonthlyChange} />
+      )}
+
+      {activeSubTab === "quarterly" && (
+        <EditQuarterlyTab quarterlyForm={quarterlyForm} onChangeRow={handleQuarterlyChange} />
+      )}
     </div>
   );
 };

@@ -56,6 +56,11 @@ export type UserProfile = Models.Row & {
     onboardingStep: number;
     isProfileComplete: boolean;
     lastseen: string | null;
+    motherName: string | null;
+    religion: string | null;
+    category: string | null;
+    qualification: string | null;
+    aadharNo: string | null;
 }
 
 export type BatchesTable = Models.Row & {

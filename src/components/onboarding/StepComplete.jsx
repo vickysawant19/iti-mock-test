@@ -1,4 +1,4 @@
-import React from "react";
+/* eslint-disable react/prop-types */
 import { CheckCircle, User, MapPin, CalendarDays, GraduationCap, ArrowLeft, School } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,6 +60,11 @@ export default function StepComplete({ formData = {}, onFinish, onBack, isSaving
             value={Array.isArray(formData.role) ? formData.role.join(", ") : formData.role}
           />
           <ReviewRow icon={CalendarDays} label="Date of Birth" value={dob} />
+          <ReviewRow icon={User} label="Mother's Name" value={formData.motherName} />
+          <ReviewRow icon={User} label="Religion" value={formData.religion} />
+          <ReviewRow icon={User} label="Category" value={formData.category} />
+          <ReviewRow icon={GraduationCap} label="Qualification" value={formData.qualification} />
+          <ReviewRow icon={User} label="Aadhar No." value={formData.aadharNo} />
           <ReviewRow icon={MapPin} label="Address" value={formData.address} />
         </div>
 

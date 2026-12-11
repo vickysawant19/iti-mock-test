@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import { Suspense, lazy, useEffect, useState, useCallback, useRef } from "react";
 import { useSelector } from "react-redux";
 import { Query } from "appwrite";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -12,7 +12,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useGetTradeQuery } from "@/store/api/tradeApi";
-import { selectProfile } from "@/store/profileSlice";
+
 import userProfileService from "@/services/auth/userProfileService";
 import batchService from "@/services/batch/batchService";
 import batchStudentService from "@/services/batch/batchStudentService";
@@ -23,13 +23,13 @@ import EmptyState from "./components/EmptyState";
 import FeaturePlaceholder from "./components/FeaturePlaceholder";
 import NoBatchTeacherView from "@/components/components/NoBatchTeacherView";
 
-import ViewProfiles from "./tabs/profiles/ViewProfiles";
-import ViewAttendance from "../../../Attendance/ViewAttendance";
-import JobEvaluation from "./tabs/job-evaluation/JobEvaluation";
-import ProgressCard from "./tabs/progress-cards/ProgressCards";
-import TraineeLeaveRecord from "./tabs/leave-records/LeaveRecord";
-import Assignment from "./tabs/assignments/Assignment";
-import SelectedBatchDetailsCard from "../components/SelectedBatchDetailsCard";
+const ViewProfiles = lazy(() => import("./tabs/profiles/ViewProfiles"));
+const ViewAttendance = lazy(() => import("../../../Attendance/ViewAttendance"));
+const JobEvaluation = lazy(() => import("./tabs/job-evaluation/JobEvaluation"));
+const ProgressCard = lazy(() => import("./tabs/progress-cards/ProgressCards"));
+const TraineeLeaveRecord = lazy(() => import("./tabs/leave-records/LeaveRecord"));
+const Assignment = lazy(() => import("./tabs/assignments/Assignment"));
+const SelectedBatchDetailsCard = lazy(() => import("../components/SelectedBatchDetailsCard"));
 import { Info } from "lucide-react";
 
 const TABS = [
@@ -47,7 +47,7 @@ const ViewBatch = () => {
   const { batchId: routeBatchId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryBatchId = searchParams.get("batchid");
-  const profile = useSelector(selectProfile);
+
   const { activeBatchId, userBatches, isLoading: batchesLoading } = useSelector((state) => state.activeBatch);
   const [loadingStates, setLoadingStates] = useState({
     batchData: false,
@@ -181,7 +181,7 @@ const ViewBatch = () => {
     if (data.selectedBatchData) {
       fetchBatchStudents();
     }
-  }, [data.selectedBatchData]);
+  }, [data.selectedBatchData, fetchBatchStudents]);
 
   // Lazy Tab Content Renderer
   const renderContent = () => {
@@ -294,7 +294,7 @@ const ViewBatch = () => {
 
         {!loadingStates.batchData && data.selectedBatchData && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-            {renderContent()}
+            <Suspense fallback={<LoadingState />}>{renderContent()}</Suspense>
           </div>
         )}
       </div>

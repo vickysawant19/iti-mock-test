@@ -1,5 +1,16 @@
+/* eslint-disable react/prop-types */
 import React, { forwardRef, useState, useEffect, useRef } from "react";
-import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
+
+const PAGE_DIMS = {
+  a4: {
+    portrait: { width: "210mm", height: "297mm", targetWidth: 794 },
+    landscape: { width: "297mm", height: "210mm", targetWidth: 1122 },
+  },
+  legal: {
+    portrait: { width: "216mm", height: "356mm", targetWidth: 816 },
+    landscape: { width: "356mm", height: "216mm", targetWidth: 1344 },
+  },
+};
 
 /**
  * PrintLayout - Print-ready wrapper for A4/Legal documents.
@@ -11,40 +22,32 @@ import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
  *
  * The ref is passed to the inner wrapper div for useReactToPrint.
  * Each child is expected to be exactly one page in size.
- * In preview mode, pages are shown stacked vertically with a shadow.
+ * In preview mode, pages are shown stacked vertically with native scroll & zoom controls.
  * In print mode, each child page gets a page-break-after.
  */
 const PrintLayout = forwardRef(function PrintLayout(
   { children, pageSize = "a4", orientation = "portrait" },
   ref,
 ) {
-  const [scale, setScale] = useState(null);
+  const [fitScale, setFitScale] = useState(null);
+  const [userZoom, setUserZoom] = useState(1);
   const containerRef = useRef(null);
-
-  const dims = {
-    a4: {
-      portrait: { width: "210mm", height: "297mm", targetWidth: 794 },
-      landscape: { width: "297mm", height: "210mm", targetWidth: 1122 },
-    },
-    legal: {
-      portrait: { width: "216mm", height: "356mm", targetWidth: 816 },
-      landscape: { width: "356mm", height: "216mm", targetWidth: 1344 },
-    },
-  };
 
   useEffect(() => {
     if (!containerRef.current) return;
     const observer = new ResizeObserver((entries) => {
       const { width } = entries[0].contentRect;
-      const targetWidth = dims[pageSize]?.[orientation]?.targetWidth || 1122;
-      // 16px accounts for a small safe margin since container padding is removed
-      setScale(Math.min(1, (width - 16) / targetWidth));
+      const targetWidth = PAGE_DIMS[pageSize]?.[orientation]?.targetWidth || 1122;
+      // 32px accounts for comfortable padding inside the scrollable preview box
+      setFitScale(Math.max(0.25, Math.min(1, (width - 32) / targetWidth)));
     });
     observer.observe(containerRef.current);
     return () => observer.disconnect();
   }, [pageSize, orientation]);
 
-  const pageDims = dims[pageSize]?.[orientation] || dims.a4.portrait;
+  const pageDims = PAGE_DIMS[pageSize]?.[orientation] || PAGE_DIMS.a4.portrait;
+  const pageList = React.Children.toArray(children).filter(Boolean);
+  const effectiveScale = fitScale !== null ? fitScale * userZoom : 1;
 
   return (
     <>
@@ -98,19 +101,55 @@ const PrintLayout = forwardRef(function PrintLayout(
         @media screen {
           .preview-container {
             background-color: #e5e7eb;
-            padding: 0;
+            padding: 12px 12px 24px;
             display: flex;
             flex-direction: column;
-            align-items: center;
-            gap: 20px;
+            align-items: flex-start;
+            gap: 14px;
             width: 100%;
             min-height: 200px;
-            overflow-x: auto;
             box-sizing: border-box;
           }
 
           .dark .preview-container {
             background-color: #1f2937;
+          }
+
+          .preview-toolbar {
+            position: sticky;
+            top: 8px;
+            z-index: 20;
+            margin: 0 auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            background: rgba(17, 24, 39, 0.85);
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 600;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+            backdrop-filter: blur(6px);
+          }
+
+          .preview-toolbar button {
+            padding: 2px 8px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            cursor: pointer;
+            border: none;
+            font-weight: 700;
+          }
+
+          .preview-toolbar button:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.28);
+          }
+
+          .preview-toolbar button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
           }
 
           .print-page {
@@ -143,34 +182,48 @@ const PrintLayout = forwardRef(function PrintLayout(
 
       {/* Preview wrapper (hidden during print via no-print) */}
       <div ref={containerRef} className="preview-container no-print">
-        {scale !== null && (
-          <TransformWrapper
-            initialScale={1}
-            minScale={0.1}
-            maxScale={4}
-            centerOnInit={true}
-            centerZoomedOut={true}
-            wheel={{ wheelDisabled: true }}
-            pinch={{ step: 5 }}
-            doubleClick={{ mode: "reset" }}
-            panning={{ disabled: false, velocityDisabled: false }}
-          >
-            <TransformComponent wrapperClass="!w-full">
-              {/* Scaling wrapper applied ONLY for preview. zoom natively scales document flow */}
-              <div style={{ zoom: scale }}>
-                {/* The ref is on the root element that useReactToPrint will capture. Unaffected by outer scaling. */}
-                <div ref={ref} className="print-root">
-                  {React.Children.map(children, (child, idx) =>
-                    child ? (
-                      <div key={idx} className="print-page">
-                        {child}
-                      </div>
-                    ) : null,
-                  )}
+        {pageList.length > 0 && (
+          <div className="preview-toolbar">
+            <span>
+              {pageList.length} {pageList.length === 1 ? "Page" : "Pages"}
+            </span>
+            <span style={{ opacity: 0.4 }}>|</span>
+            <button
+              type="button"
+              onClick={() => setUserZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
+              disabled={userZoom <= 0.5}
+              title="Zoom out"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={() => setUserZoom(1)}
+              title="Fit width"
+            >
+              {Math.round(userZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setUserZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))}
+              disabled={userZoom >= 2}
+              title="Zoom in"
+            >
+              +
+            </button>
+          </div>
+        )}
+        {fitScale !== null && (
+          <div style={{ zoom: effectiveScale, margin: "0 auto" }}>
+            {/* The ref is on the root element that useReactToPrint will capture. Unaffected by outer scaling. */}
+            <div ref={ref} className="print-root">
+              {pageList.map((child, idx) => (
+                <div key={child.key || idx} className="print-page">
+                  {child}
                 </div>
-              </div>
-            </TransformComponent>
-          </TransformWrapper>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </>

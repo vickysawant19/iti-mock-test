@@ -5,6 +5,7 @@ import {
   buildStudentLeaveSummary,
   classifyLeaveOrAttendanceStatus,
   dedupeAttendanceRecordsByDate,
+  paginateSessionLeaveRecords,
 } from '../src/private/teacher/batch/view-batch/tabs/leave-records/leaveRecordHelpers.js';
 
 test('buildStudentLeaveSummary excludes ABSENT, SPL, OD, holidays, pending/rejected, pre-enrollment, and duplicates from CL/SL dates', () => {
@@ -90,4 +91,27 @@ test('classifyLeaveOrAttendanceStatus handles status="leave"+leaveType="SICK" an
   ]);
   assert.equal(deduped.length, 1);
   assert.equal(deduped[0].status, 'cl');
+});
+
+test('paginateSessionLeaveRecords emits zero extension pages within primary limits and splits large CL/SL overflow across continuation pages', () => {
+  const withinLimits = paginateSessionLeaveRecords({
+    clRecords: Array.from({ length: 12 }, (_, i) => ({ date: `${i + 1}/08/26`, reason: 'CL' })),
+    slRecords: Array.from({ length: 4 }, (_, i) => ({ from: `${i + 1}/09/26`, to: `${i + 1}/09/26`, days: 1 })),
+  });
+  assert.equal(withinLimits.primaryCL.length, 12);
+  assert.equal(withinLimits.primarySL.length, 4);
+  assert.equal(withinLimits.extensionPages.length, 0);
+
+  const large = paginateSessionLeaveRecords({
+    clRecords: Array.from({ length: 70 }, (_, i) => ({ date: `CL-${i + 1}`, reason: 'Personal' })),
+    slRecords: Array.from({ length: 10 }, (_, i) => ({ from: `F${i + 1}`, to: `T${i + 1}`, days: 2 })),
+  });
+  assert.equal(large.primaryCL.length, 12);
+  assert.equal(large.primarySL.length, 4);
+  assert.ok(large.extensionPages.length >= 2);
+  assert.equal(large.extensionPages[0].clStartSr, 13);
+  const totalExtCL = large.extensionPages.reduce((sum, p) => sum + p.clEntries.length, 0);
+  const totalExtSL = large.extensionPages.reduce((sum, p) => sum + p.slEntries.length, 0);
+  assert.equal(totalExtCL, 58);
+  assert.equal(totalExtSL, 6);
 });

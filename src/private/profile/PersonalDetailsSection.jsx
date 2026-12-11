@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+/* eslint-disable react/prop-types */
 import { useFormContext } from "react-hook-form";
-import { User, Phone, Mail, MapPin, Calendar } from "lucide-react";
+import { User, Phone, Mail, MapPin, Calendar, BookOpen, Shield, Users, Award } from "lucide-react";
 import CustomInput from "@/components/components/CustomInput";
 import userProfileService from "@/services/auth/userProfileService";
 import InteractiveAvatar from "@/components/components/InteractiveAvatar";
@@ -8,6 +8,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { addProfile } from "@/store/profileSlice";
 import { selectUser } from "@/store/userSlice";
 import { validatePhoneField } from "@/utils/phoneUtils";
+import { ADDITIONAL_STUDENT_PROFILE_FIELDS, validateAadharField } from "@/utils/profileCompletion";
 
 const PersonalDetailsSection = ({ isFieldEditable, formMode, targetUserId }) => {
   const { register, watch, setValue } = useFormContext();
@@ -128,6 +129,78 @@ const PersonalDetailsSection = ({ isFieldEditable, formMode, targetUserId }) => 
           })}
           disabled={!isFieldEditable("parentContact")}
           placeholder="e.g. 9876543210"
+        />
+
+        <CustomInput
+          label="Mother's Name"
+          type="text"
+          icon={<Users size={18} className="text-gray-400" />}
+          {...register("motherName")}
+          disabled={!isFieldEditable("motherName")}
+          placeholder="e.g. Sunita Sawant"
+        />
+
+        <div>
+          <CustomInput
+            label="Religion"
+            type="text"
+            list="iti-religion-options"
+            icon={<Shield size={18} className="text-gray-400" />}
+            {...register("religion")}
+            disabled={!isFieldEditable("religion")}
+            placeholder="e.g. Hindu"
+          />
+          <datalist id="iti-religion-options">
+            {(ADDITIONAL_STUDENT_PROFILE_FIELDS.find((f) => f.key === "religion")?.options || []).map((opt) => (
+              <option key={opt} value={opt} />
+            ))}
+          </datalist>
+        </div>
+
+        <div>
+          <CustomInput
+            label="Category"
+            type="text"
+            list="iti-category-options"
+            icon={<Award size={18} className="text-gray-400" />}
+            {...register("category")}
+            disabled={!isFieldEditable("category")}
+            placeholder="e.g. General / OBC / SC / ST"
+          />
+          <datalist id="iti-category-options">
+            {(ADDITIONAL_STUDENT_PROFILE_FIELDS.find((f) => f.key === "category")?.options || []).map((opt) => (
+              <option key={opt} value={opt} />
+            ))}
+          </datalist>
+        </div>
+
+        <div>
+          <CustomInput
+            label="Educational Qualification"
+            type="text"
+            list="iti-qualification-options"
+            icon={<BookOpen size={18} className="text-gray-400" />}
+            {...register("qualification")}
+            disabled={!isFieldEditable("qualification")}
+            placeholder="e.g. 10th Pass (SSC)"
+          />
+          <datalist id="iti-qualification-options">
+            {(ADDITIONAL_STUDENT_PROFILE_FIELDS.find((f) => f.key === "qualification")?.options || []).map((opt) => (
+              <option key={opt} value={opt} />
+            ))}
+          </datalist>
+        </div>
+
+        <CustomInput
+          label="Aadhar No."
+          type="text"
+          maxLength={20}
+          icon={<Shield size={18} className="text-gray-400" />}
+          {...register("aadharNo", {
+            validate: (val) => (!val ? true : validateAadharField(val)),
+          })}
+          disabled={!isFieldEditable("aadharNo")}
+          placeholder="12-digit Aadhar No."
         />
 
         <div className="sm:col-span-2">

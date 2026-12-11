@@ -232,6 +232,11 @@ const ProfileView = ({ profileProps }) => {
                   profile.DOB ? format(new Date(profile.DOB), "dd MMMM yyyy") : null
                 )}
                 {renderField(<Phone size={18}/>, "Parent Contact", profile.parentContact)}
+                {renderField(<User size={18}/>, "Mother's Name", profile.motherName)}
+                {renderField(<ShieldCheck size={18}/>, "Religion", profile.religion)}
+                {renderField(<ShieldCheck size={18}/>, "Category", profile.category)}
+                {renderField(<GraduationCap size={18}/>, "Qualification", profile.qualification)}
+                {renderField(<ShieldCheck size={18}/>, "Aadhar No.", profile.aadharNo)}
                 {renderField(<MapPin size={18}/>, "Address", profile.address)}
               </div>
             </div>

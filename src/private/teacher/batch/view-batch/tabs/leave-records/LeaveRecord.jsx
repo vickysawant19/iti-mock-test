@@ -1,129 +1,83 @@
-import { useState, useEffect, useMemo, useRef } from "react";
-import { Printer } from "lucide-react";
+/* eslint-disable react/prop-types */
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useReactToPrint } from "react-to-print";
-import TraineeLeaveRecordPrint from "./TraineeLeaveRecordPrint";
-import { useGetCollegeQuery } from "@/store/api/collegeApi";
-import { useGetTradeQuery } from "@/store/api/tradeApi";
-import { getMonthsArray } from "../../../util/util";
-import LoadingState from "../../components/LoadingState";
 import { useSearchParams } from "react-router-dom";
-import { newAttendanceService } from "@/services/attendance/newAttendanceService";
-import holidayService from "@/services/attendance/holidaysService";
-import { normalizeBatchSessions, formatSessionLabel } from "../../../util/batchSessionUtil";
-import { buildStudentLeaveSummary } from "./leaveRecordHelpers";
+import { toast } from "react-toastify";
+
+import LoadingState from "../../components/LoadingState";
+import PrintPreviewFrame from "../../components/PrintPreviewFrame";
+import { useBatchSchoolInfo } from "../../hooks/useBatchSchoolInfo";
+import { isPdfExportCancelledError } from "@/utils/pdfExportErrors";
+import TraineeLeaveRecordPrint from "./TraineeLeaveRecordPrint";
+import LeaveRecordSidebar from "./components/LeaveRecordSidebar";
+import { useLeaveRecordData } from "./hooks/useLeaveRecordData";
+
+const PdfExportProgressModal = lazy(
+  () => import("../../components/PdfExportProgressModal"),
+);
 
 const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
   const [selectedStudent, setSelectedStudent] = useState(null);
-  const [leaveData, setLeaveData] = useState(null);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [, setIsFetchingStats] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState(null);
+  const [exportModalState, setExportModalState] = useState({
+    open: false,
+    title: "Downloading Leave Records PDF",
+    fileName: "",
+    phase: "preparing",
+    current: 0,
+    total: 0,
+    isPaused: false,
+  });
   const [searchParams, setSearchParams] = useSearchParams();
 
   const printRef = useRef(null);
+  const exportControllerRef = useRef({ isPaused: false, isCancelled: false });
 
-  const { data: college, isLoading: collegeDataLoading } = useGetCollegeQuery(
-    batchData?.collegeId,
-    { skip: !batchData?.collegeId }
-  );
-  const { data: trade, isLoading: tradeDataLoading } = useGetTradeQuery(
-    batchData?.tradeId,
-    { skip: !batchData?.tradeId }
-  );
+  useEffect(() => {
+    const controller = exportControllerRef.current;
+    return () => {
+      controller.isCancelled = true;
+    };
+  }, []);
+
+  const { college, trade, collegeDataLoading, tradeDataLoading } =
+    useBatchSchoolInfo(batchData);
+
+  const {
+    leaveData,
+    bulkLeaveData,
+    setBulkLeaveData,
+    isFetchingStats,
+    isBulkGenerating,
+    generateBatchLeaveRecords,
+  } = useLeaveRecordData({
+    batchData,
+    studentProfiles,
+    college,
+    trade,
+    selectedStudent,
+  });
+
+  const isBulkMode = Array.isArray(bulkLeaveData) && bulkLeaveData.length > 0;
+  const activeBatchSlug = (batchData?.BatchName || "batch")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 
   const handlePrint = useReactToPrint({
     contentRef: printRef,
-    documentTitle: `leave-record-${leaveData?.userName || "student"}`,
+    documentTitle: isBulkMode
+      ? `${activeBatchSlug}-leave-records`
+      : `leave-record-${leaveData?.userName || "student"}`,
   });
-
-  const processStudentData = useMemo(() => {
-    return (student, batch, attendanceRecords = [], batchHolidays = []) => {
-      if (!student || !batch) return null;
-
-      const {
-        attendanceMap,
-        clRecords,
-        slRecords,
-        rawSL,
-        buildSlSpells,
-      } = buildStudentLeaveSummary({
-        attendanceRecords,
-        holidays: batchHolidays,
-        enrollmentDate: student.enrolledAt || student.enrollmentDate || null,
-        isTeacher: Boolean(student.isTeacher),
-      });
-
-      const sessions = normalizeBatchSessions(batch);
-      const pages = [];
-
-      sessions.forEach((session) => {
-        const sessionMonths = getMonthsArray(
-          session.startDate || batch.start_date,
-          session.endDate || batch.end_date,
-          "MMM yyyy"
-        );
-        const sessionMonthSet = new Set(sessionMonths);
-
-        const pageData = {};
-        sessionMonths.forEach((month) => {
-          const raw = attendanceMap[month] || {
-            possibleDays: 0,
-            presentDays: 0,
-            sickLeave: 0,
-            casualLeave: 0,
-          };
-          const possible = Number(raw.possibleDays) || 0;
-          const present = Number(raw.presentDays) || 0;
-          const rawPct = possible > 0 ? (present / possible) * 100 : 0;
-          const percentVal = possible > 0 ? `${Math.min(100, rawPct).toFixed(1)}%` : "0%";
-
-          pageData[month] = {
-            possibleDays: possible > 0 ? possible : "",
-            presentDays: possible > 0 ? present : "",
-            sickLeave: raw.sickLeave || "",
-            casualLeave: raw.casualLeave || "",
-            percent: percentVal,
-          };
-        });
-
-        // Scope CL and SL records cleanly to the session's months when multi-year
-        const sessionClRecords =
-          sessions.length > 1
-            ? clRecords.filter((rec) => sessionMonthSet.has(rec.monthKey))
-            : clRecords;
-        const sessionSlEntries =
-          sessions.length > 1
-            ? rawSL.filter((rec) => sessionMonthSet.has(rec.monthKey))
-            : rawSL;
-        const sessionSlRecords = buildSlSpells(sessionSlEntries);
-
-        pages.push({
-          sessionId: session.id,
-          sessionName: session.name || session.year,
-          months: sessionMonths,
-          data: pageData,
-          clRecords: sessionClRecords,
-          slRecords: sessionSlRecords,
-          yearRange: formatSessionLabel(session) || `${session.startDate} to ${session.endDate}`,
-        });
-      });
-
-      const collegeInfo = college ? { collageName: college.collageName } : {};
-      const tradeInfo = trade ? { tradeName: trade.name || trade.tradeName } : {};
-
-      return {
-        ...student,
-        ...collegeInfo,
-        ...tradeInfo,
-        pages,
-        clRecords,
-        slRecords,
-        stipend: "Yes",
-        casualLeaveRecords: [],
-        medicalLeaveRecords: [],
-        parentMeetings: [],
-      };
-    };
-  }, [college, trade]);
 
   useEffect(() => {
     if (selectedStudent) {
@@ -135,75 +89,143 @@ const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
   }, [selectedStudent, setSearchParams]);
 
   useEffect(() => {
-    if (selectedStudent) return;
+    if (
+      selectedStudent ||
+      !Array.isArray(studentProfiles) ||
+      !studentProfiles.length
+    ) {
+      return;
+    }
 
     const userIdFromUrl = searchParams.get("userId");
-    if (!userIdFromUrl || !studentProfiles.length) return;
+    if (!userIdFromUrl) return;
 
     const foundStudent = studentProfiles.find(
-      (student) => student.userId === userIdFromUrl
+      (student) => student.userId === userIdFromUrl,
     );
-
-    if (
-      foundStudent &&
-      (!selectedStudent || selectedStudent.userId !== userIdFromUrl)
-    ) {
-      const newSelectedStudent = {
-        ...foundStudent,
-        collageName: college?.collageName,
-        tradeName: trade?.tradeName,
-      };
-      setSelectedStudent(newSelectedStudent);
+    if (foundStudent) {
+      setSelectedStudent(foundStudent);
     }
-  }, [studentProfiles, college, trade, searchParams, selectedStudent]);
+  }, [studentProfiles, searchParams, selectedStudent]);
 
-  useEffect(() => {
-    const fetchAndProcessData = async () => {
-      if (!selectedStudent || !batchData) {
-        setLeaveData(null);
-        return;
-      }
+  const handleStudentSelect = useCallback(
+    (student) => {
+      setBulkLeaveData(null);
+      setSelectedStudent(student);
+    },
+    [setBulkLeaveData],
+  );
 
-      setIsFetchingStats(true);
+  const handleTogglePauseExport = useCallback(() => {
+    const controller = exportControllerRef.current;
+    const nextPaused = !controller.isPaused;
+    controller.isPaused = nextPaused;
+    setExportModalState((prev) => ({
+      ...prev,
+      isPaused: nextPaused,
+      phase: nextPaused ? "paused" : "exporting",
+    }));
+  }, []);
+
+  const handleCancelExport = useCallback(() => {
+    exportControllerRef.current.isCancelled = true;
+    exportControllerRef.current.isPaused = false;
+    setExportModalState((prev) => ({
+      ...prev,
+      open: false,
+      isPaused: false,
+    }));
+  }, []);
+
+  const handleDownloadPdf = useCallback(
+    async (mode = "current") => {
+      const controller = { isPaused: false, isCancelled: false };
+      exportControllerRef.current = controller;
+
+      const initialBulk = mode === "batch" || isBulkMode;
+      const targetFileName = initialBulk
+        ? `${activeBatchSlug}-leave-records.pdf`
+        : `leave-record-${(leaveData?.userName || "student")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")}.pdf`;
+
+      setIsDownloadingPdf(true);
+      setPdfProgress(null);
+      setExportModalState({
+        open: true,
+        title: initialBulk
+          ? "Downloading Batch Leave Records PDF"
+          : "Downloading Leave Record PDF",
+        fileName: targetFileName,
+        phase: mode === "batch" && !isBulkMode ? "preparing" : "exporting",
+        current: 0,
+        total: 0,
+        isPaused: false,
+      });
+
       try {
-        const [attendanceRecords, batchHolidays] = await Promise.all([
-          newAttendanceService.getStudentAttendance(
-            selectedStudent.userId,
-            batchData.$id
-          ),
-          holidayService.getBatchHolidays(batchData.$id).catch(() => []),
-        ]);
+        let targetBulk = isBulkMode ? bulkLeaveData : null;
+        if (mode === "batch" && (!targetBulk || !targetBulk.length)) {
+          targetBulk = await generateBatchLeaveRecords();
+          if (controller.isCancelled) return;
+          if (!targetBulk.length) return;
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          if (controller.isCancelled) return;
+        }
 
-        const data = processStudentData(
-          selectedStudent,
-          batchData,
-          attendanceRecords,
-          batchHolidays
-        );
-        setLeaveData(data);
+        // Lazy-load jspdf + html-to-image only when user downloads a PDF
+        const { exportPrintRootToPdf } = await import("@/utils/pdfExport");
+        await exportPrintRootToPdf({
+          printRootEl: printRef.current,
+          fileName: targetFileName,
+          orientation: "portrait",
+          controller,
+          onProgress: (prog) => {
+            setPdfProgress(prog);
+            setExportModalState((prev) => ({
+              ...prev,
+              phase:
+                prog.status || (controller.isPaused ? "paused" : "exporting"),
+              current: prog.current ?? prev.current,
+              total: prog.total ?? prev.total,
+              isPaused: controller.isPaused,
+            }));
+          },
+        });
+        toast.success("PDF downloaded!");
       } catch (error) {
-        console.error("Error fetching leave stats:", error);
+        if (isPdfExportCancelledError(error)) {
+          toast.info("PDF download cancelled.");
+        } else {
+          console.error("PDF export failed:", error);
+          toast.error(error?.message || "Failed to download PDF");
+        }
       } finally {
-        setIsFetchingStats(false);
+        setIsDownloadingPdf(false);
+        setPdfProgress(null);
+        setExportModalState((prev) => ({
+          ...prev,
+          open: false,
+          isPaused: false,
+        }));
       }
-    };
+    },
+    [
+      isBulkMode,
+      activeBatchSlug,
+      leaveData?.userName,
+      bulkLeaveData,
+      generateBatchLeaveRecords,
+    ],
+  );
 
-    fetchAndProcessData();
-  }, [selectedStudent, batchData, processStudentData]);
+  if (collegeDataLoading || tradeDataLoading || studentProfiles === null) {
+    return <LoadingState />;
+  }
 
-  const handleStudentSelect = (student) => {
-    const newSelectedStudent = {
-      ...student,
-      collageName: college?.collageName,
-      tradeName: trade?.tradeName,
-    };
-    setSelectedStudent(newSelectedStudent);
-    setIsDropdownOpen(false);
-  };
-
-  if (collegeDataLoading || tradeDataLoading) return <LoadingState />;
-
-  if (!studentProfiles || !studentProfiles.length) {
+  if (!Array.isArray(studentProfiles) || !studentProfiles.length) {
     return (
       <div className="text-center text-gray-500 py-10">
         No students found in this batch
@@ -211,81 +233,65 @@ const TraineeLeaveRecord = ({ studentProfiles = [], batchData }) => {
     );
   }
 
+  const bulkBanner = isBulkMode ? (
+    <div className="mb-2 px-3 py-2 rounded-md bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-indigo-800 dark:text-indigo-200">
+      <span>
+        Batch Mode: Showing leave records for all{" "}
+        <strong>{bulkLeaveData.length}</strong> trainees
+      </span>
+      {pdfProgress && (
+        <span>
+          Exporting PDF page {pdfProgress.current} of {pdfProgress.total}...
+        </span>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className="w-full h-full flex flex-col lg:flex-row gap-6 p-4 sm:p-6 dark:bg-gray-900 bg-gray-50 min-h-screen">
-      
-      {/* Left Sidebar */}
-      <div className="w-full lg:w-80 shrink-0 flex flex-col gap-6">
-        {/* Student Selector Dropdown */}
-        <div className="relative w-full">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-            Select Student
-          </label>
-          <button
-            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            className="w-full flex justify-between items-center px-4 py-2 bg-white border border-gray-300 rounded-md shadow-xs hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-700 dark:text-white dark:hover:bg-gray-700"
-          >
-            <span className="text-gray-700 dark:text-white truncate">
-              {selectedStudent ? selectedStudent.userName : "Select student"}
-            </span>
-            <svg
-              className="w-4 h-4 text-gray-500 dark:text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </button>
+      <LeaveRecordSidebar
+        studentProfiles={studentProfiles}
+        selectedStudent={selectedStudent}
+        onSelectStudent={handleStudentSelect}
+        leaveData={leaveData}
+        isBulkMode={isBulkMode}
+        isDownloadingPdf={isDownloadingPdf}
+        isBulkGenerating={isBulkGenerating}
+        pdfProgress={pdfProgress}
+        onPrint={handlePrint}
+        onDownloadPdf={handleDownloadPdf}
+        onGenerateBatch={generateBatchLeaveRecords}
+        onExitBulkMode={() => setBulkLeaveData(null)}
+      />
 
-          {isDropdownOpen && (
-            <div className="absolute w-full mt-1 bg-white border border-gray-300 rounded-md shadow-lg z-10 max-h-60 overflow-y-auto dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-              {studentProfiles.map((student) => (
-                <div
-                  key={student.userId}
-                  className="px-4 py-2 hover:bg-gray-100 cursor-pointer dark:hover:bg-gray-700 dark:text-white"
-                  onClick={() => handleStudentSelect(student)}
-                >
-                  {student.userName}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      <PrintPreviewFrame
+        isLoading={isBulkGenerating || isFetchingStats}
+        hasContent={isBulkMode || Boolean(leaveData)}
+        emptyMessage="Select a student or click Preview All Batch Records to view & download leave records"
+        banner={bulkBanner}
+      >
+        <TraineeLeaveRecordPrint
+          ref={printRef}
+          data={isBulkMode ? null : leaveData}
+          bulkData={isBulkMode ? bulkLeaveData : null}
+        />
+      </PrintPreviewFrame>
 
-        {/* Action Buttons */}
-        <div className="flex flex-col gap-3 w-full">
-          {leaveData && (
-            <button
-              onClick={handlePrint}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors dark:bg-blue-700 dark:hover:bg-blue-800"
-            >
-              <Printer className="h-5 w-5" />
-              Print / Save PDF
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Right Side: Live Preview */}
-      <div className="w-full lg:flex-1 min-w-0">
-        <div className="overflow-auto border rounded-lg shadow-xs dark:border-gray-700 bg-white">
-          {leaveData ? (
-            <TraineeLeaveRecordPrint ref={printRef} data={leaveData} />
-          ) : (
-            <div className="w-full h-[600px] sm:h-[842px] flex items-center justify-center bg-white dark:bg-gray-800">
-              <p className="text-gray-500 dark:text-gray-400">
-                Select a student to view their leave record
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
+      {exportModalState.open && (
+        <Suspense fallback={null}>
+          <PdfExportProgressModal
+            isOpen={exportModalState.open}
+            title={exportModalState.title}
+            fileName={exportModalState.fileName}
+            phase={exportModalState.phase}
+            current={exportModalState.current}
+            total={exportModalState.total}
+            isPaused={exportModalState.isPaused}
+            onTogglePause={handleTogglePauseExport}
+            onCancel={handleCancelExport}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

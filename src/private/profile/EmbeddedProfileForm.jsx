@@ -55,6 +55,11 @@ const EmbeddedProfileForm = ({ explicitUserId, onSuccess, onCancel, defaultBatch
     "parentContact",
     "address",
     "profileImage",
+    "motherName",
+    "religion",
+    "category",
+    "qualification",
+    "aadharNo",
   ];
 
   const isFieldEditable = (fieldName) => {

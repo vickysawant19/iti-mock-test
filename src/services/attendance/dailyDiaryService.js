@@ -153,9 +153,9 @@ export class DailyDiaryService {
 
   async getBatchInstructorDiary(batchId, instructorId, startDate, endDate) {
     try {
-      const queries = [
+      const baseQueries = [
         Query.equal("batchId", batchId),
-        Query.limit(100),
+        Query.orderAsc("date"),
       ];
 
       if (instructorId) {
@@ -163,17 +163,27 @@ export class DailyDiaryService {
       }
 
       if (startDate && endDate) {
-        queries.push(Query.greaterThanEqual("date", startDate));
-        queries.push(Query.lessThanEqual("date", endDate));
+        baseQueries.push(Query.greaterThanEqual("date", startDate));
+        baseQueries.push(Query.lessThanEqual("date", endDate));
       }
 
-      const res = await this.database.listRows({
-        databaseId: conf.databaseId,
-        tableId: this.collectionId,
-        queries: queries
-      });
+      const allRows = [];
+      const pageSize = 100;
+      let offset = 0;
 
-      return res.rows || res.documents || [];
+      while (offset < 2000) {
+        const res = await this.database.listRows({
+          databaseId: conf.databaseId,
+          tableId: this.collectionId,
+          queries: [...baseQueries, Query.limit(pageSize), Query.offset(offset)],
+        });
+        const chunk = res.rows || res.documents || [];
+        allRows.push(...chunk);
+        if (chunk.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return allRows;
     } catch (error) {
       console.error("Appwrite error: fetching daily diary:", error);
       return [];

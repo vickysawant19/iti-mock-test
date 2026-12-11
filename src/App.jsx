@@ -24,6 +24,7 @@ import { ThemeProvider } from "./ThemeProvider";
 
 import PageFallbackLoader from "./components/common/PageFallbackLoader";
 import NotificationModalManager from "./components/notifications/NotificationModalManager";
+import MissingProfileDetailsModal from "./components/onboarding/MissingProfileDetailsModal";
 import AppUpdateNotifier from "./components/common/AppUpdateNotifier";
 import { checkProfileCompletion } from "./utils/profileCompletion";
 
@@ -455,6 +456,7 @@ function App() {
             <Outlet />
           </React.Suspense>
           <ToastContainer />
+          <MissingProfileDetailsModal />
           <AppUpdateNotifier />
         </div>
 

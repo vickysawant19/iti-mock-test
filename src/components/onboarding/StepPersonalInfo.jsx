@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+/* eslint-disable react/prop-types */
 import { useForm } from "react-hook-form";
 import InteractiveAvatar from "@/components/components/InteractiveAvatar";
-import { toast } from "react-toastify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,7 +13,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CalendarDays, MapPin, Upload, Loader2, Image as ImageIcon, Trash2 } from "lucide-react";
+import { CalendarDays, MapPin, Image as ImageIcon } from "lucide-react";
+import { ADDITIONAL_STUDENT_PROFILE_FIELDS, validateAadharField } from "@/utils/profileCompletion";
 
 export default function StepPersonalInfo({ initialData, onNext, onBack, isSaving, userId }) {
   const {
@@ -28,6 +28,11 @@ export default function StepPersonalInfo({ initialData, onNext, onBack, isSaving
       profileImage: initialData?.profileImage || "",
       DOB: initialData?.DOB || "",
       address: initialData?.address || "",
+      motherName: initialData?.motherName || "",
+      religion: initialData?.religion || "",
+      category: initialData?.category || "",
+      qualification: initialData?.qualification || "",
+      aadharNo: initialData?.aadharNo || "",
     },
   });
 
@@ -105,6 +110,77 @@ export default function StepPersonalInfo({ initialData, onNext, onBack, isSaving
             {errors.address && (
               <p className="text-sm text-red-500">{errors.address.message}</p>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t dark:border-slate-800">
+            <div className="space-y-1.5">
+              <Label htmlFor="motherName">Mother&apos;s Name</Label>
+              <Input
+                id="motherName"
+                placeholder="Mother's full name"
+                {...register("motherName")}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="aadharNo">Aadhar No.</Label>
+              <Input
+                id="aadharNo"
+                placeholder="12-digit Aadhar No."
+                {...register("aadharNo", {
+                  validate: (val) => (!val ? true : validateAadharField(val)),
+                })}
+                className={errors.aadharNo ? "border-red-500 focus-visible:ring-red-500" : ""}
+              />
+              {errors.aadharNo && (
+                <p className="text-xs text-red-500">{errors.aadharNo.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="religion">Religion</Label>
+              <Input
+                id="religion"
+                list="onb-religion-list"
+                placeholder="e.g. Hindu"
+                {...register("religion")}
+              />
+              <datalist id="onb-religion-list">
+                {(ADDITIONAL_STUDENT_PROFILE_FIELDS.find((f) => f.key === "religion")?.options || []).map((opt) => (
+                  <option key={opt} value={opt} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="category">Category</Label>
+              <Input
+                id="category"
+                list="onb-category-list"
+                placeholder="e.g. General / OBC / SC / ST"
+                {...register("category")}
+              />
+              <datalist id="onb-category-list">
+                {(ADDITIONAL_STUDENT_PROFILE_FIELDS.find((f) => f.key === "category")?.options || []).map((opt) => (
+                  <option key={opt} value={opt} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="qualification">Educational Qualification</Label>
+              <Input
+                id="qualification"
+                list="onb-qual-list"
+                placeholder="e.g. 10th Pass (SSC)"
+                {...register("qualification")}
+              />
+              <datalist id="onb-qual-list">
+                {(ADDITIONAL_STUDENT_PROFILE_FIELDS.find((f) => f.key === "qualification")?.options || []).map((opt) => (
+                  <option key={opt} value={opt} />
+                ))}
+              </datalist>
+            </div>
           </div>
         </form>
       </CardContent>

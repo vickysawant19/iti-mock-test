@@ -264,3 +264,62 @@ export function buildStudentLeaveSummary({
     buildSlSpells,
   };
 }
+
+/**
+ * Split CL (> 12) and SL (> 4) overflow rows onto clean A4 continuation sheets
+ * so Page 1 tables never clip off the bottom of the fixed-height print frame.
+ */
+export function paginateSessionLeaveRecords({
+  clRecords = [],
+  slRecords = [],
+  primaryClLimit = 12,
+  primarySlLimit = 4,
+  extensionRowBudget = 24,
+} = {}) {
+  const safeCL = Array.isArray(clRecords) ? clRecords : [];
+  const safeSL = Array.isArray(slRecords) ? slRecords : [];
+
+  const primaryCL = safeCL.slice(0, primaryClLimit);
+  const primarySL = safeSL.slice(0, primarySlLimit);
+
+  const extensionPages = [];
+  let clOffset = primaryClLimit;
+  let slOffset = primarySlLimit;
+
+  while (clOffset < safeCL.length || slOffset < safeSL.length) {
+    let remainingBudget = extensionRowBudget;
+    let clStartSr = clOffset + 1;
+    let clEntries = [];
+    let slStartSr = slOffset + 1;
+    let slEntries = [];
+
+    if (clOffset < safeCL.length) {
+      remainingBudget -= 2; // section title + thead
+      const maxClRows = Math.max(1, Math.floor(remainingBudget));
+      const takeClCount = Math.min(safeCL.length - clOffset, maxClRows * 2);
+      clEntries = safeCL.slice(clOffset, clOffset + takeClCount);
+      remainingBudget -= Math.ceil(takeClCount / 2);
+      clOffset += takeClCount;
+    }
+
+    if (slOffset < safeSL.length && remainingBudget >= 3) {
+      remainingBudget -= 2; // section title + thead
+      const takeSlCount = Math.min(safeSL.length - slOffset, Math.floor(remainingBudget));
+      slEntries = safeSL.slice(slOffset, slOffset + takeSlCount);
+      slOffset += takeSlCount;
+    }
+
+    extensionPages.push({
+      clStartSr,
+      clEntries,
+      slStartSr,
+      slEntries,
+    });
+  }
+
+  return {
+    primaryCL,
+    primarySL,
+    extensionPages,
+  };
+}
