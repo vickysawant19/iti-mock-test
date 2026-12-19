@@ -103,10 +103,54 @@ export const initializeActiveBatch = createAsyncThunk(
         localStorage.setItem(`activeBatch_${targetUserId}`, activeBatchId);
       }
 
-      // 3. Fetch detailed active batch data
+      // 3. Reuse already-fetched active batch row (avoid redundant getBatch request)
       let activeBatchData = null;
       if (activeBatchId) {
-        activeBatchData = await batchService.getBatch(activeBatchId);
+        const existingBatchRow = userBatches.find((b) => b.$id === activeBatchId);
+        if (existingBatchRow) {
+          const plain = JSON.parse(JSON.stringify(existingBatchRow));
+          let parsedSessions = [];
+          if (plain.sessions) {
+            try {
+              parsedSessions =
+                typeof plain.sessions === "string"
+                  ? JSON.parse(plain.sessions)
+                  : plain.sessions;
+            } catch {
+              parsedSessions = [];
+            }
+          }
+          let parsedAttendanceTime = {};
+          if (plain.attendanceTime) {
+            try {
+              parsedAttendanceTime =
+                typeof plain.attendanceTime === "string"
+                  ? JSON.parse(plain.attendanceTime)
+                  : plain.attendanceTime;
+            } catch {
+              parsedAttendanceTime = {};
+            }
+          }
+          let parsedLocation = { lat: "", lon: "" };
+          if (plain.location) {
+            try {
+              parsedLocation =
+                typeof plain.location === "string"
+                  ? JSON.parse(plain.location)
+                  : plain.location;
+            } catch {
+              parsedLocation = { lat: "", lon: "" };
+            }
+          }
+          activeBatchData = {
+            ...plain,
+            sessions: parsedSessions,
+            attendanceTime: parsedAttendanceTime,
+            location: parsedLocation,
+          };
+        } else {
+          activeBatchData = await batchService.getBatch(activeBatchId);
+        }
       }
 
       // 4. Persist batch status, active batch, and completion flag locally for notifications & zero-delay UI

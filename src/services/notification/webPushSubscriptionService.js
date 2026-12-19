@@ -262,57 +262,90 @@ class WebPushSubscriptionService {
 
     const endpoint = subscription.endpoint;
     const subscriptionJson = JSON.stringify(subscription.toJSON());
+    const normalizedBatchIds = [...new Set((batchIds || []).filter(Boolean))].sort();
+    const batchKey = normalizedBatchIds.join(",");
+    const syncKey = `${userId}|${endpoint}|${batchKey}`;
 
-    try {
-      // Check if this endpoint is already saved
-      const existing = await tablesDb.listRows({
-        databaseId: DATABASE_ID,
-        tableId: COLLECTION_ID,
-        queries: [Query.equal("endpoint", endpoint), Query.limit(1)],
-      });
+    if (!this._inflightSave) this._inflightSave = new Map();
+    if (this._inflightSave.has(syncKey)) {
+      return this._inflightSave.get(syncKey);
+    }
 
-      const rows = existing?.rows || existing?.documents || [];
-
-      if (rows.length > 0) {
-        // Update batchIds / userId in case they changed
-        await tablesDb.updateRow({
+    const promise = (async () => {
+      try {
+        const existing = await tablesDb.listRows({
           databaseId: DATABASE_ID,
           tableId: COLLECTION_ID,
-          rowId: rows[0].$id,
+          queries: [Query.equal("endpoint", endpoint), Query.limit(1)],
+        });
+
+        const rows = existing?.rows || existing?.documents || [];
+
+        if (rows.length > 0) {
+          const row = rows[0];
+          const existingBatchKey = [...new Set((row.batchIds || []).filter(Boolean))].sort().join(",");
+          const needsUpdate =
+            row.userId !== userId ||
+            existingBatchKey !== batchKey ||
+            row.subscriptionJson !== subscriptionJson;
+
+          if (needsUpdate) {
+            await tablesDb.updateRow({
+              databaseId: DATABASE_ID,
+              tableId: COLLECTION_ID,
+              rowId: row.$id,
+              data: {
+                userId,
+                batchIds: normalizedBatchIds,
+                subscriptionJson,
+                updatedAt: new Date().toISOString(),
+              },
+            });
+          }
+          try {
+            sessionStorage.setItem(`wp_synced_sig_${userId}`, `${endpoint}|${batchKey}`);
+            localStorage.setItem(`wp_batchIds_${userId}`, JSON.stringify(normalizedBatchIds));
+          } catch {
+            // ignore storage errors
+          }
+          return row.$id;
+        }
+
+        const doc = await tablesDb.createRow({
+          databaseId: DATABASE_ID,
+          tableId: COLLECTION_ID,
+          rowId: ID.unique(),
           data: {
             userId,
-            batchIds,
+            batchIds: normalizedBatchIds,
+            endpoint,
             subscriptionJson,
             updatedAt: new Date().toISOString(),
           },
+          permissions: [
+            Permission.read(Role.user(userId)),
+            Permission.update(Role.user(userId)),
+            Permission.delete(Role.user(userId)),
+          ],
         });
-        return rows[0].$id;
+
+        try {
+          sessionStorage.setItem(`wp_synced_sig_${userId}`, `${endpoint}|${batchKey}`);
+          localStorage.setItem(`wp_batchIds_${userId}`, JSON.stringify(normalizedBatchIds));
+        } catch {
+          // ignore storage errors
+        }
+        return doc.$id;
+      } catch (err) {
+        console.warn("[WebPush] saveSubscription() error:", err);
+        return null;
+      } finally {
+        this._inflightSave.delete(syncKey);
       }
+    })();
 
-      // Create new record — readable only by the user (and server via API key)
-      const doc = await tablesDb.createRow({
-        databaseId: DATABASE_ID,
-        tableId: COLLECTION_ID,
-        rowId: ID.unique(),
-        data: {
-          userId,
-          batchIds,
-          endpoint,
-          subscriptionJson,
-          updatedAt: new Date().toISOString(),
-        },
-        permissions: [
-          Permission.read(Role.user(userId)),
-          Permission.update(Role.user(userId)),
-          Permission.delete(Role.user(userId)),
-        ],
-      });
-
-      return doc.$id;
-    } catch (err) {
-      console.warn("[WebPush] saveSubscription() error:", err);
-      return null;
-    }
+    this._inflightSave.set(syncKey, promise);
+    return promise;
   }
 
   /**
@@ -381,25 +414,57 @@ class WebPushSubscriptionService {
     const endpoint = await this.getCurrentEndpoint();
     if (!endpoint) return;
 
+    const normalizedBatchIds = [...new Set((batchIds || []).filter(Boolean))].sort();
+    const batchKey = normalizedBatchIds.join(",");
+    const sig = `${endpoint}|${batchKey}`;
+
     try {
-      const existing = await tablesDb.listRows({
-        databaseId: DATABASE_ID,
-        tableId: COLLECTION_ID,
-        queries: [Query.equal("endpoint", endpoint), Query.limit(1)],
-      });
-      const rows = existing?.rows || existing?.documents || [];
-      if (rows.length > 0) {
-        await tablesDb.updateRow({
+      if (sessionStorage.getItem(`wp_synced_sig_${userId}`) === sig) {
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    if (!this._inflightBatchUpdate) this._inflightBatchUpdate = new Map();
+    if (this._inflightBatchUpdate.has(sig)) {
+      return this._inflightBatchUpdate.get(sig);
+    }
+
+    const promise = (async () => {
+      try {
+        const existing = await tablesDb.listRows({
           databaseId: DATABASE_ID,
           tableId: COLLECTION_ID,
-          rowId: rows[0].$id,
-          data: { batchIds, updatedAt: new Date().toISOString() },
+          queries: [Query.equal("endpoint", endpoint), Query.limit(1)],
         });
+        const rows = existing?.rows || existing?.documents || [];
+        if (rows.length > 0) {
+          const existingBatchKey = [...new Set((rows[0].batchIds || []).filter(Boolean))].sort().join(",");
+          if (existingBatchKey !== batchKey) {
+            await tablesDb.updateRow({
+              databaseId: DATABASE_ID,
+              tableId: COLLECTION_ID,
+              rowId: rows[0].$id,
+              data: { batchIds: normalizedBatchIds, updatedAt: new Date().toISOString() },
+            });
+          }
+        }
+        try {
+          sessionStorage.setItem(`wp_synced_sig_${userId}`, sig);
+          localStorage.setItem(`wp_batchIds_${userId}`, JSON.stringify(normalizedBatchIds));
+        } catch {
+          // ignore storage errors
+        }
+      } catch (err) {
+        console.warn("[WebPush] updateBatchIds() error:", err);
+      } finally {
+        this._inflightBatchUpdate.delete(sig);
       }
-      localStorage.setItem(`wp_batchIds_${userId}`, JSON.stringify(batchIds));
-    } catch (err) {
-      console.warn("[WebPush] updateBatchIds() error:", err);
-    }
+    })();
+
+    this._inflightBatchUpdate.set(sig, promise);
+    return promise;
   }
 
   /**

@@ -5,12 +5,16 @@ import { Permission, Role } from "appwrite";
 import { presenceClient } from "@/services/core/appwriteClient";
 import { selectUser } from "@/store/userSlice";
 import { selectProfile } from "@/store/profileSlice";
-import { selectActiveBatch, selectActiveBatchId } from "@/store/activeBatchSlice";
+import { selectActiveBatch, selectActiveBatchId, selectActiveBatchInitialized } from "@/store/activeBatchSlice";
 
 const HEARTBEAT_INTERVAL_MS = 60_000;
 const AWAY_DELAY_MS = 60_000;
 const IDLE_TIMEOUT_MS = 300_000;
 const PRESENCE_TTL_MINUTES = 3;
+const PRESENCE_DEDUP_MS = 5_000;
+
+// Module-level dedup prevents duplicate PUTs under React StrictMode remounts
+let lastGlobalPresenceUpsert = { key: "", time: 0 };
 
 /**
  * usePresence — manages the current user's live presence via Appwrite Presences API.
@@ -24,6 +28,7 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
   const profile = useSelector(selectProfile);
   const activeBatchId = useSelector(selectActiveBatchId);
   const activeBatch = useSelector(selectActiveBatch);
+  const activeBatchInitialized = useSelector(selectActiveBatchInitialized);
   const location = useLocation();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -33,6 +38,7 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
   const isMountedRef = useRef(false);
   const isFocusedRef = useRef(true);
   const isIdleRef = useRef(false);
+  const unloadingRef = useRef(false);
 
   // Timer references for blur-delay and idle tracking
   const awayTimerRef = useRef(null);
@@ -102,19 +108,23 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
       }
     }
 
-    // Deduplicate rapid identical upserts
-    const currentPayloadJson = JSON.stringify({
+    // Deduplicate rapid identical upserts (exclude volatile lastSeen timestamp)
+    const stableMeta = { ...(metadataRef.current || {}) };
+    delete stableMeta.lastSeen;
+    const dedupKey = JSON.stringify({
+      userId,
       status,
-      metadata: metadataRef.current,
+      meta: stableMeta,
     });
     const now = Date.now();
     if (
-      lastUpsertRef.current.payloadJson === currentPayloadJson &&
-      now - lastUpsertRef.current.time < 3000
+      (lastUpsertRef.current.payloadJson === dedupKey &&
+        now - lastUpsertRef.current.time < PRESENCE_DEDUP_MS) ||
+      (lastGlobalPresenceUpsert.key === dedupKey &&
+        now - lastGlobalPresenceUpsert.time < PRESENCE_DEDUP_MS)
     ) {
       return;
     }
-    lastUpsertRef.current = { time: now, payloadJson: currentPayloadJson };
 
     const expiresAt = new Date(
       Date.now() + PRESENCE_TTL_MINUTES * 60 * 1000
@@ -140,9 +150,18 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
       ],
     };
 
+    // Reserve slot before awaiting so concurrent callers don't double-fire; roll back on error
+    const prevLocal = lastUpsertRef.current;
+    const prevGlobal = lastGlobalPresenceUpsert;
+    lastUpsertRef.current = { time: now, payloadJson: dedupKey };
+    lastGlobalPresenceUpsert = { key: dedupKey, time: now };
+
     try {
       await presenceClient.call("put", uri, apiHeaders, payload);
+      setError(null);
     } catch (err) {
+      lastUpsertRef.current = prevLocal;
+      lastGlobalPresenceUpsert = prevGlobal;
       const code = err?.code;
       if (code === 401 || code === 403 || code === 404) {
         disabledRef.current = true;
@@ -151,9 +170,9 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
         );
       } else {
         console.error("[usePresence] upsert failed:", {
-          code: err.code,
-          type: err.type,
-          message: err.message,
+          code: err?.code,
+          type: err?.type,
+          message: err?.message,
         });
       }
       setError(err);
@@ -170,13 +189,13 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
       "content-type": "application/json",
       "accept": "application/json",
     };
-    const payload = {
-      userId: userIdToDelete,
-    };
+    // Reset dedup cache so next login/remount upserts cleanly
+    lastUpsertRef.current = { time: 0, payloadJson: "" };
+    lastGlobalPresenceUpsert = { key: "", time: 0 };
 
     try {
-      await presenceClient.call("delete", uri, apiHeaders, payload);
-    } catch (err) {
+      await presenceClient.call("delete", uri, apiHeaders, {});
+    } catch (e) {
       // Ignore: session or presence record might already be gone on logout
     }
   }, []);
@@ -190,6 +209,7 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
 
     isMountedRef.current = true;
     disabledRef.current = false; // Reset on user sign-in
+    unloadingRef.current = false; // Reset if user stayed on page after aborted unload
 
     // Heartbeat: push expiresAt forward periodically
     const heartbeatId = setInterval(() => {
@@ -251,21 +271,28 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
     };
 
     const handleBeforeUnload = () => {
-      deleteSelfPresence(effectiveUserId);
+      if (unloadingRef.current || disabledRef.current) return;
+      unloadingRef.current = true;
+      lastUpsertRef.current = { time: 0, payloadJson: "" };
+      lastGlobalPresenceUpsert = { key: "", time: 0 };
       try {
         const apiPath = `/presences/${encodeURIComponent(String(effectiveUserId))}`;
         const url = `${presenceClient.config.endpoint}${apiPath}`;
+        const headers = {
+          "X-Appwrite-Project": presenceClient.config.project,
+          "content-type": "application/json",
+        };
+        const apiKey = presenceClient.headers?.["X-Appwrite-Key"];
+        if (apiKey) {
+          headers["X-Appwrite-Key"] = apiKey;
+        }
         fetch(url, {
           method: "DELETE",
           keepalive: true,
-          headers: {
-            "X-Appwrite-Project": presenceClient.config.project,
-            "X-Appwrite-Key": presenceClient.headers["X-Appwrite-Key"] || "",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({ userId: effectiveUserId }),
+          credentials: "include",
+          headers,
         }).catch(() => {});
-      } catch (e) {
+      } catch {
         // Fallback silently to server-side TTL
       }
     };
@@ -289,14 +316,18 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
       window.removeEventListener("beforeunload", handleBeforeUnload);
       activityEvents.forEach((ev) => window.removeEventListener(ev, handleUserActivity));
 
-      // Cleanup presence when user signs out or hook is unmounted
-      deleteSelfPresence(effectiveUserId);
+      // Skip extra DELETE if beforeunload already sent a keepalive DELETE
+      if (!unloadingRef.current) {
+        deleteSelfPresence(effectiveUserId);
+      }
     };
   }, [effectiveUserId, upsertSelfPresence, deleteSelfPresence]);
 
   // ── Effect: Trigger update on status or metadata change (debounced) ───────
   useEffect(() => {
     if (!effectiveUserId) return;
+    // Wait until initial activeBatch lookup finishes so we send 1 PUT with activeBatchId
+    if (!activeBatchInitialized) return;
     isIdleRef.current = false; // Reset idle status when manual state changes
 
     const timer = setTimeout(() => {
@@ -308,6 +339,7 @@ export function usePresence(currentUserId, currentStatus = "online", metadata = 
     };
   }, [
     effectiveUserId,
+    activeBatchInitialized,
     currentStatus,
     location.pathname,
     activeBatchId,

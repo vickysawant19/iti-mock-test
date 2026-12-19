@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+/* eslint-disable react/prop-types */
+import { memo, useMemo } from "react";
 import { classifyAttendanceStatus } from "../hooks/useAttendanceMatrix";
 
 const BASE_FOOTER_ROWS = [
@@ -96,61 +97,19 @@ const OPTIONAL_FOOTER_ROWS = [
 ];
 
 const GROUP_COLUMNS = [
-  {
-    key: "workingDays",
-    field: "workingDays",
-    title: "Total Working Days",
-    color: "text-slate-800 dark:text-slate-200",
-    extraClass: "px-0.5",
-  },
-  {
-    key: "rawPresentDays",
-    field: "rawPresentDays",
-    title: "Total Present Days",
-    color: "text-emerald-700 dark:text-emerald-400",
-    extraClass: "px-0.5",
-  },
-  {
-    key: "absentDays",
-    field: "absentDays",
-    title: "Total Absent Days",
-    color: "text-rose-700 dark:text-rose-400",
-    extraClass: "px-0.5",
-  },
-  {
-    key: "casualLeaves",
-    field: "casualLeaves",
-    title: "Total Casual Leaves (CL)",
-    color: "text-amber-700 dark:text-amber-400",
-    extraClass: "px-0.5",
-  },
-  {
-    key: "sickLeaves",
-    field: "sickLeaves",
-    title: "Total Sick Leaves (SL)",
-    color: "text-sky-700 dark:text-sky-400",
-    extraClass: "px-0.5",
-  },
-  {
-    key: "specialLeaves",
-    field: "specialLeaves",
-    title: "Total Special Leaves (SPL)",
-    color: "text-purple-700 dark:text-purple-400",
-    extraClass: "px-0.5",
-  },
-  {
-    key: "percentage",
-    field: "percentage",
-    title: "Overall Attendance %",
-    color: "text-indigo-700 dark:text-indigo-300",
-    suffix: "%",
-    extraClass: "px-0.5",
-  },
+  { key: "workingDays", field: "workingDays", title: "Total Working Days", color: "text-slate-800 dark:text-slate-200" },
+  { key: "rawPresentDays", field: "rawPresentDays", title: "Total Present Days", color: "text-emerald-700 dark:text-emerald-400" },
+  { key: "absentDays", field: "absentDays", title: "Total Absent Days", color: "text-rose-700 dark:text-rose-400" },
+  { key: "casualLeaves", field: "casualLeaves", title: "Total Casual Leaves (CL)", color: "text-amber-700 dark:text-amber-400" },
+  { key: "sickLeaves", field: "sickLeaves", title: "Total Sick Leaves (SL)", color: "text-sky-700 dark:text-sky-400" },
+  { key: "specialLeaves", field: "specialLeaves", title: "Total Special Leaves (SPL)", color: "text-purple-700 dark:text-purple-400" },
+  { key: "percentage", field: "percentage", title: "Overall Attendance %", color: "text-indigo-700 dark:text-indigo-300", suffix: "%" },
 ];
 
-const AttendanceTableFooter = ({
+const AttendanceTableFooter = memo(function AttendanceTableFooter({
   students,
-  monthDates,
+  dayMeta = [],
+  monthDates = [],
   selectedMonth,
   holidays,
   attendanceMap,
@@ -160,18 +119,16 @@ const AttendanceTableFooter = ({
   columnVisibility = { previous: true, daily: true, summary: true },
   compactView = false,
   nameWidthProp,
-}) => {
-  // Standardized Column Widths & Sticky Positions
+}) {
   const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
   const defaultNameWidth = compactView
     ? isMobile
-      ? 120
-      : 140
+      ? 145
+      : 180
     : isMobile
-      ? 140
-      : 180;
-  const nameWidth =
-    nameWidthProp !== undefined ? nameWidthProp : defaultNameWidth;
+      ? 160
+      : 210;
+  const nameWidth = nameWidthProp !== undefined ? nameWidthProp : defaultNameWidth;
 
   const nameColStyle = {
     width: `${nameWidth}px`,
@@ -185,6 +142,24 @@ const AttendanceTableFooter = ({
   const stickyPad = compactView
     ? "py-1 px-2 text-[11px]"
     : "py-1.5 px-3 text-xs";
+
+  // Reuse precomputed dayMeta to avoid date-fns format() calls per row × day
+  const resolvedDays = useMemo(() => {
+    if (dayMeta && dayMeta.length > 0) return dayMeta;
+    return monthDates.map((date) => {
+      const fullDate = formatDate
+        ? formatDate(
+            new Date(selectedMonth.getFullYear(), selectedMonth.getMonth(), date),
+            "yyyy-MM-dd",
+          )
+        : "";
+      return {
+        date,
+        fullDate,
+        isHoliday: holidays?.has(fullDate) || false,
+      };
+    });
+  }, [dayMeta, monthDates, selectedMonth, holidays, formatDate]);
 
   const visibleRows = useMemo(() => {
     const activeOptional = OPTIONAL_FOOTER_ROWS.filter(({ countKey }) => {
@@ -234,11 +209,9 @@ const AttendanceTableFooter = ({
       ? isPrev
         ? "bg-emerald-100/80 dark:bg-emerald-950/60"
         : "bg-sky-100/80 dark:bg-sky-950/60"
-      : isPrev
-        ? "bg-slate-200/55 dark:bg-slate-800/85"
-        : "bg-slate-200/55 dark:bg-slate-800/85";
+      : "bg-slate-200/55 dark:bg-slate-800/85";
 
-    return GROUP_COLUMNS.map((col) => {
+    return GROUP_COLUMNS.map((col, colIdx) => {
       const value = groupData?.[col.field];
       const showValue =
         rowConfig.isTotalRow ||
@@ -247,12 +220,13 @@ const AttendanceTableFooter = ({
         value === undefined || value === null
           ? "—"
           : `${value}${col.suffix || ""}`;
+      const isLastCol = !isPrev && colIdx === GROUP_COLUMNS.length - 1;
 
       return (
         <td
           key={`${rowConfig.keyPrefix}-${groupName}-${col.key}`}
           title={`${isPrev ? "Previous Month" : "This Month"} ${col.title}: ${formattedVal}`}
-          className={`${cellPad} border border-slate-300/80 dark:border-slate-700 text-center tabular-nums ${bgBase} ${
+          className={`${cellPad} border-b ${isLastCol ? "" : "border-r"} border-slate-300/80 dark:border-slate-700 text-center tabular-nums ${bgBase} ${
             showValue
               ? `${col.color} font-extrabold`
               : "text-slate-400 dark:text-slate-600 font-normal"
@@ -265,12 +239,16 @@ const AttendanceTableFooter = ({
   };
 
   return (
-    <tfoot className="bg-slate-200/75 dark:bg-slate-800/95 font-bold border-t-[3px] border-indigo-500 dark:border-indigo-400 select-none">
-      {visibleRows.map((rowConfig) => {
+    <tfoot className="bg-slate-200/75 dark:bg-slate-800/95 font-bold select-none">
+      {visibleRows.map((rowConfig, rowIdx) => {
         const { keyPrefix, label, shortCode, color, badgeClass, isTotalRow } =
           rowConfig;
+        const isFirstRow = rowIdx === 0;
+        const topBorderClass = isFirstRow
+          ? "border-t-[2px] border-t-indigo-500 dark:border-t-indigo-400"
+          : "";
         const rowClass = isTotalRow
-          ? "bg-indigo-100/95 dark:bg-indigo-950/90 border-t-2 border-indigo-300 dark:border-indigo-700"
+          ? "bg-indigo-100/95 dark:bg-indigo-950/90"
           : "bg-slate-200/70 dark:bg-slate-800/90 hover:bg-indigo-50/90 dark:hover:bg-slate-700/80";
         const stickyBg = isTotalRow
           ? "bg-indigo-200/95 dark:bg-indigo-950 text-indigo-950 dark:text-white"
@@ -279,17 +257,15 @@ const AttendanceTableFooter = ({
         return (
           <tr
             key={keyPrefix}
-            className={`text-xs transition-colors ${rowClass}`}
+            className={`text-xs transition-colors ${rowClass} ${topBorderClass}`}
           >
-            {/* Previous Month Group Column Totals */}
             {columnVisibility.previous &&
               renderGroupCells(groupColumnTotals?.prev, "prev", rowConfig)}
 
-            {/* Sticky Row Title Cell */}
             <td
               style={nameColStyle}
               title={label}
-              className={`sticky left-0 ${stickyPad} border border-slate-300/80 dark:border-slate-700 ${stickyBg} z-20 box-border shadow-[4px_0_10px_-2px_rgba(0,0,0,0.08)]`}
+              className={`sticky left-0 ${stickyPad} border-b border-r border-slate-300/80 dark:border-slate-700 ${stickyBg} z-20 box-border shadow-[4px_0_10px_-2px_rgba(0,0,0,0.08)]`}
             >
               <div className="flex items-center justify-between gap-1.5 min-w-0">
                 <span className="truncate font-bold">{label}</span>
@@ -301,51 +277,33 @@ const AttendanceTableFooter = ({
               </div>
             </td>
 
-            {/* Daily Columns */}
             {columnVisibility.daily &&
-              monthDates.map((date) => {
-                const fullDate = formatDate
-                  ? formatDate(
-                      new Date(
-                        selectedMonth.getFullYear(),
-                        selectedMonth.getMonth(),
-                        date,
-                      ),
-                      "yyyy-MM-dd",
-                    )
-                  : "";
-                const isHoliday = holidays?.has(fullDate);
-                const count = getDailyCount(rowConfig, date, fullDate);
-
+              resolvedDays.map((d) => {
+                const count = getDailyCount(rowConfig, d.date, d.fullDate);
                 return (
                   <td
-                    key={`${keyPrefix}-${date}`}
-                    title={`${label} on ${fullDate}: ${count}`}
-                    className={`${cellPad} border border-slate-300/80 dark:border-slate-700 text-center tabular-nums ${
-                      isHoliday ? "bg-rose-100/70 dark:bg-rose-950/40" : ""
+                    key={`${keyPrefix}-${d.date}`}
+                    title={`${label} on ${d.fullDate}: ${count}`}
+                    className={`${cellPad} border-b border-r border-slate-300/80 dark:border-slate-700 text-center tabular-nums ${
+                      d.isHoliday ? "bg-rose-100/70 dark:bg-rose-950/40" : ""
                     } ${
                       count > 0
                         ? `${color} font-extrabold`
                         : "text-slate-400 dark:text-slate-500 font-normal"
                     }`}
                   >
-                    {isHoliday ? (count > 0 ? count : "-") : count}
+                    {d.isHoliday ? (count > 0 ? count : "-") : count}
                   </td>
                 );
               })}
 
-            {/* Monthly Summary Group Column Totals */}
             {columnVisibility.summary &&
-              renderGroupCells(
-                groupColumnTotals?.summary,
-                "summary",
-                rowConfig,
-              )}
+              renderGroupCells(groupColumnTotals?.summary, "summary", rowConfig)}
           </tr>
         );
       })}
     </tfoot>
   );
-};
+});
 
 export default AttendanceTableFooter;

@@ -335,7 +335,6 @@ class NewAttendanceService {
         Query.equal("batchId", batchId),
         Query.equal("verificationStatus", "PENDING"),
         Query.orderDesc("date"),
-        Query.limit(500),
       ];
       const res = await this.fetchAllDocuments(queries);
       return res.documents || [];

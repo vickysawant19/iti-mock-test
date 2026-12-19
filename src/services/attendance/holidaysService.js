@@ -10,19 +10,21 @@ class HolidayService {
   async getAllHolidays(queries) {
     try {
       let offset = 0;
-      const limit = 100;
+      const limit = 500;
       const allDocuments = [];
-      let response;
-      do {
-        response = await this.database.listRows({
+      let total = Infinity;
+      while (allDocuments.length < total) {
+        const response = await this.database.listRows({
           databaseId: conf.databaseId,
           tableId: conf.holidayDaysCollectionId,
-          queries: [...queries, Query.limit(limit), Query.offset(offset)]
+          queries: [...queries, Query.limit(limit), Query.offset(offset)],
         });
         const rows = response.rows || response.documents || [];
         allDocuments.push(...rows);
+        total = typeof response.total === "number" ? response.total : allDocuments.length;
         offset += rows.length;
-      } while (response.rows && response.rows.length > 0);
+        if (rows.length < limit) break;
+      }
       return allDocuments;
     } catch (error) {
       throw new Error(`Error fetching all holidays: ${error.message}`);

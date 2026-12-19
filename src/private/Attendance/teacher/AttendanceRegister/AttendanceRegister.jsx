@@ -1,4 +1,4 @@
-import React, {
+import {
   useState,
   useEffect,
   useMemo,
@@ -12,7 +12,11 @@ import batchStudentService from "@/services/batch/batchStudentService";
 import { Query } from "appwrite";
 import { selectProfile } from "@/store/profileSlice";
 import { selectUser } from "@/store/userSlice";
-import { selectActiveBatchId } from "@/store/activeBatchSlice";
+import {
+  selectActiveBatchId,
+  selectActiveBatchInitialized,
+  selectUserBatches,
+} from "@/store/activeBatchSlice";
 import userProfileService from "@/services/auth/userProfileService";
 import AttendanceHeader from "./components/AttendanceHeader";
 import AttendanceTable from "./components/AttendanceTable";
@@ -168,6 +172,8 @@ const AttendanceRegister = () => {
   const profile = useSelector(selectProfile);
   const user    = useSelector(selectUser);
   const activeBatchId = useSelector(selectActiveBatchId);
+  const reduxUserBatches = useSelector(selectUserBatches);
+  const isActiveBatchInitialized = useSelector(selectActiveBatchInitialized);
 
   // ── Refs ────────────────────────────────────────────────────────────────
   // FIX: Don't reset in cleanup — that caused double-fetch in React StrictMode.
@@ -418,22 +424,29 @@ const AttendanceRegister = () => {
     batchFetchedRef.current = true; // guard before await to prevent race
 
     try {
-      const response = await batchService.listBatches([
-        Query.equal("teacherId", profile.userId),
-        Query.equal("isActive", true),
-        Query.select(["$id", "BatchName", "start_date", "end_date", "tradeId"]),
-      ]);
+      let docs = [];
+      // Reuse teacher batches already fetched by Redux initializeActiveBatch (avoids duplicate listBatches call)
+      if (isActiveBatchInitialized && Array.isArray(reduxUserBatches)) {
+        docs = reduxUserBatches.filter((b) => b && b.isActive !== false);
+      } else {
+        const response = await batchService.listBatches([
+          Query.equal("teacherId", profile.userId),
+          Query.equal("isActive", true),
+          Query.select(["$id", "BatchName", "start_date", "end_date", "tradeId"]),
+        ]);
+        docs = response.documents || response.rows || [];
+      }
 
       const newMap = new Map();
-      response.documents.forEach((batch) => newMap.set(batch.$id, batch));
+      docs.forEach((batch) => newMap.set(batch.$id, batch));
       setBatches(newMap);
 
       // Auto-select: prefer the globally active batch, fall back to last in list
-      if (response.documents.length > 0) {
+      if (docs.length > 0) {
         const preferredId =
           activeBatchId && newMap.has(activeBatchId)
             ? activeBatchId
-            : response.documents[response.documents.length - 1].$id;
+            : docs[docs.length - 1].$id;
         setSelectedBatch(preferredId);
       }
     } catch (error) {
@@ -442,7 +455,7 @@ const AttendanceRegister = () => {
     } finally {
       updateLoading("initial", false);
     }
-  }, [profile?.userId, activeBatchId, updateLoading]);
+  }, [profile?.userId, activeBatchId, updateLoading, isActiveBatchInitialized, reduxUserBatches]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Fetch: students + holidays (runs when selectedBatch changes)
@@ -588,69 +601,83 @@ const AttendanceRegister = () => {
         if (needsStats)      updateLoading("stats",      true);
 
         const studentIds = students.map((s) => s.userId);
+        const selYear = selectedMonth.getFullYear();
+        const selMonth = selectedMonth.getMonth();
+        const yearMonthStr = `${selYear}-${String(selMonth + 1).padStart(2, "0")}`;
+        const rawStart = batch.start_date ? toLocalDate(batch.start_date) : null;
+        const batchStartYear = rawStart ? rawStart.getFullYear() : null;
+        const batchStartMonth = rawStart ? rawStart.getMonth() : null;
+        const isBeforeOrEqualBatchStartMonth =
+          batchStartYear !== null &&
+          (selYear < batchStartYear ||
+            (selYear === batchStartYear && selMonth <= batchStartMonth));
+        const batchStartYearMonth = rawStart
+          ? `${batchStartYear}-${String(batchStartMonth + 1).padStart(2, "0")}`
+          : null;
 
-        // ── Attendance & Current Month Pre-aggregated Stats ──────────────
-        if (needsAttendance) {
-          const yearMonthStr = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, "0")}`;
-          const [result, currentStats] = await Promise.all([
-            newAttendanceService.getMonthlyAttendance(
-              studentIds,
-              selectedBatch,
-              selectedMonth.getFullYear(),
-              selectedMonth.getMonth() + 1,
-            ),
-            newAttendanceService.getBatchMonthlyStats(selectedBatch, yearMonthStr),
-          ]);
+        // Run attendance, current-month stats, and cumulative past stats in parallel
+        const [attPair, prevStatsMap] = await Promise.all([
+          needsAttendance
+            ? Promise.all([
+                newAttendanceService.getMonthlyAttendance(
+                  studentIds,
+                  selectedBatch,
+                  selYear,
+                  selMonth + 1,
+                ),
+                newAttendanceService.getBatchMonthlyStats(
+                  selectedBatch,
+                  yearMonthStr,
+                ),
+              ])
+            : Promise.resolve(null),
+          needsStats
+            ? isBeforeOrEqualBatchStartMonth
+              ? Promise.resolve(null)
+              : newAttendanceService.getBatchCumulativeMonthlyStats(
+                  selectedBatch,
+                  yearMonthStr,
+                  batchStartYearMonth,
+                )
+            : Promise.resolve(undefined),
+        ]);
 
-          if (signal?.aborted) return;
+        if (signal?.aborted) return;
+
+        if (needsAttendance && attPair) {
+          const [result, currentStats] = attPair;
           setNewAttendance(result.documents);
           setCurrentMonthlyStatsMap(currentStats || new Map());
           fetchCacheRef.current.attendance = currentKey;
         }
 
-        // ── Stats (previous months) ─────────────────────────────────────
         if (needsStats) {
-          const rawStart = batch.start_date ? toLocalDate(batch.start_date) : null;
-          const batchStartYear = rawStart ? rawStart.getFullYear() : null;
-          const batchStartMonth = rawStart ? rawStart.getMonth() : null;
-
-          const selYear = selectedMonth.getFullYear();
-          const selMonth = selectedMonth.getMonth();
-
-          // If selectedMonth is on or before the month the batch started, previous stats do not exist (all 0s)
-          const isBeforeOrEqualBatchStartMonth =
-            batchStartYear !== null &&
-            (selYear < batchStartYear || (selYear === batchStartYear && selMonth <= batchStartMonth));
-
           if (isBeforeOrEqualBatchStartMonth) {
             const zeroMap = new Map();
-            studentIds.forEach((uid) => zeroMap.set(uid, { ...EMPTY_PREV_STATS }));
+            studentIds.forEach((uid) =>
+              zeroMap.set(uid, { ...EMPTY_PREV_STATS }),
+            );
             setStudentStatsMap(zeroMap);
             fetchCacheRef.current.stats = currentKey;
           } else {
-            const yearMonthStr = `${selYear}-${String(selMonth + 1).padStart(2, "0")}`;
-            const batchStartYearMonth = rawStart
-              ? `${batchStartYear}-${String(batchStartMonth + 1).padStart(2, "0")}`
-              : null;
-
-            let statsMap = await newAttendanceService.getBatchCumulativeMonthlyStats(
-              selectedBatch,
-              yearMonthStr,
-              batchStartYearMonth
-            );
-
+            let statsMap = prevStatsMap;
             if (!statsMap || statsMap.size === 0) {
-              const startDateStr = rawStart ? format(rawStart, "yyyy-MM-dd") : null;
-              const endDateStr = format(endOfMonth(subMonths(selectedMonth, 1)), "yyyy-MM-dd");
-              statsMap = await newAttendanceService.getBatchCumulativeStudentStats(
-                studentIds,
-                selectedBatch,
-                startDateStr,
-                endDateStr
+              const startDateStr = rawStart
+                ? format(rawStart, "yyyy-MM-dd")
+                : null;
+              const endDateStr = format(
+                endOfMonth(subMonths(selectedMonth, 1)),
+                "yyyy-MM-dd",
               );
+              statsMap =
+                await newAttendanceService.getBatchCumulativeStudentStats(
+                  studentIds,
+                  selectedBatch,
+                  startDateStr,
+                  endDateStr,
+                );
+              if (signal?.aborted) return;
             }
-
-            if (signal?.aborted) return;
 
             const normalizedMap = new Map(statsMap || []);
             studentIds.forEach((uid) => {
@@ -1162,6 +1189,18 @@ const AttendanceRegister = () => {
   const handleToggleSelectStudent = useCallback((userId) => {
     setActiveStudentId((prev) => (prev === userId ? null : userId));
   }, []);
+  const handleClearSelectedStudent = useCallback(() => {
+    setActiveStudentId(null);
+  }, []);
+  const handleOpenVerifyModal = useCallback(() => {
+    setIsVerifyModalOpen(true);
+  }, []);
+  const batchesArray = useMemo(() => [...batches.values()], [batches]);
+  const selectedStudentName = useMemo(() => {
+    if (!activeStudentId || !students?.length) return null;
+    const match = students.find((s) => s.userId === activeStudentId);
+    return match?.userName || match?.name || null;
+  }, [activeStudentId, students]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Month navigation
@@ -1214,10 +1253,12 @@ const AttendanceRegister = () => {
   // Effects
   // ─────────────────────────────────────────────────────────────────────────
 
-  // 1. Fetch batches once on mount
+  // 1. Hydrate batches once Redux activeBatch initializes (avoids duplicate listBatches call)
   useEffect(() => {
-    if (profile?.userId) fetchBatches();
-  }, [profile?.userId, fetchBatches]);
+    if (profile?.userId && isActiveBatchInitialized) {
+      fetchBatches();
+    }
+  }, [profile?.userId, isActiveBatchInitialized, fetchBatches]);
 
   // 2. Clean up invalid ?month= param or clamp selected month to batch bounds
   useEffect(() => {
@@ -1274,7 +1315,7 @@ const AttendanceRegister = () => {
     const isTeacher =
       user?.labels?.includes("Teacher") || user?.labels?.includes("admin");
     return (
-      <div className="flex h-[calc(100dvh-3.25rem)] min-h-0 items-center justify-center overflow-hidden bg-slate-50 p-4 dark:bg-slate-950 md:p-6">
+      <div className="flex h-[calc(100dvh-3rem)] min-h-0 items-center justify-center overflow-hidden bg-slate-50 p-4 dark:bg-slate-950 md:p-6">
         <NoBatchTeacherView isTeacher={isTeacher} />
       </div>
     );
@@ -1284,21 +1325,17 @@ const AttendanceRegister = () => {
   // Render
   // ─────────────────────────────────────────────────────────────────────────
   return (
-      <div className="flex h-[calc(100dvh-3.25rem)] min-h-0 min-w-0 flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="flex h-[calc(100dvh-3rem)] min-h-0 min-w-0 flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="mx-auto flex h-full min-h-0 min-w-0 w-full max-w-full flex-col">
         <AttendanceHeader
           selectedBatch={selectedBatch}
           setSelectedBatch={setSelectedBatch}
-          batches={[...batches.values()]}
+          batches={batchesArray}
           selectedMonth={selectedMonth}
           handlePrevMonth={handlePrevMonth}
           handleNextMonth={handleNextMonth}
           handleMonthChange={handleMonthChange}
-          formatDate={format}
           loading={loading}
-          holidays={holidays}
-          handleAddHoliday={handleAddHoliday}
-          handleRemoveHoliday={handleRemoveHoliday}
           batchStartDate={batchStartDate}
           batchEndDate={batchEndDate}
           onVerifyStats={handleManualVerifyStats}
@@ -1308,7 +1345,9 @@ const AttendanceRegister = () => {
           compactView={compactView}
           setCompactView={setCompactView}
           pendingCount={pendingRequests?.length || 0}
-          onOpenVerifyModal={() => setIsVerifyModalOpen(true)}
+          onOpenVerifyModal={handleOpenVerifyModal}
+          selectedStudentName={selectedStudentName}
+          onClearSelectedStudent={handleClearSelectedStudent}
         />
 
 

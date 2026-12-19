@@ -1,7 +1,11 @@
-import React, { useState, useEffect } from "react";
+/* eslint-disable react/prop-types */
+import { useState, useEffect, useMemo } from "react";
 import { Bell, X, ShieldCheck, FileText, Calendar, Megaphone, Sparkles } from "lucide-react";
 import { useSelector } from "react-redux";
-import { selectUserBatches } from "@/store/activeBatchSlice";
+import {
+  selectUserBatches,
+  selectActiveBatchInitialized,
+} from "@/store/activeBatchSlice";
 import pushNotificationService from "@/services/notification/pushNotificationService";
 import webPushSubscriptionService from "@/services/notification/webPushSubscriptionService";
 import { toast } from "react-toastify";
@@ -9,17 +13,44 @@ import { toast } from "react-toastify";
 export default function PushPermissionPrompt({ user }) {
   const [showPrompt, setShowPrompt] = useState(false);
   const userBatches = useSelector(selectUserBatches);
+  const isBatchesInitialized = useSelector(selectActiveBatchInitialized);
+  const batchIdsKey = useMemo(
+    () =>
+      [...new Set((userBatches || []).map((b) => b.$id).filter(Boolean))]
+        .sort()
+        .join(","),
+    [userBatches],
+  );
 
-  // Re-subscribe/update subscription whenever batch membership changes
+  // Sync subscription once when batches initialize/change (avoids duplicate GET+PATCH on mount)
   useEffect(() => {
     if (!user?.$id || !webPushSubscriptionService.isSupported()) return;
     if (pushNotificationService.getPermission() !== "granted") return;
-    if (!userBatches?.length) return;
+    if (!isBatchesInitialized) return;
 
-    const batchIds = userBatches.map((b) => b.$id).filter(Boolean);
-    // Fire-and-forget: keep the stored subscription's batchIds up to date
-    webPushSubscriptionService.updateBatchIds(user.$id, batchIds).catch(() => {});
-  }, [user?.$id, userBatches]);
+    const batchIds = batchIdsKey ? batchIdsKey.split(",") : [];
+    const syncKey = `${user.$id}|${batchIdsKey}`;
+    try {
+      if (sessionStorage.getItem(`wp_prompt_synced_${user.$id}`) === syncKey) {
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    webPushSubscriptionService
+      .subscribeAndSave(user.$id, batchIds)
+      .then((ok) => {
+        if (ok) {
+          try {
+            sessionStorage.setItem(`wp_prompt_synced_${user.$id}`, syncKey);
+          } catch {
+            // ignore storage errors
+          }
+        }
+      })
+      .catch(() => {});
+  }, [user?.$id, isBatchesInitialized, batchIdsKey]);
 
   // Auto-subscribe immediately if user unblocks/allows in browser or phone settings
   useEffect(() => {
@@ -27,28 +58,20 @@ export default function PushPermissionPrompt({ user }) {
 
     const unsub = pushNotificationService.onPermissionChange((perm) => {
       if (perm === "granted") {
-        const batchIds = (userBatches || []).map((b) => b.$id).filter(Boolean);
+        const batchIds = batchIdsKey ? batchIdsKey.split(",") : [];
         webPushSubscriptionService.subscribeAndSave(user.$id, batchIds).catch(() => {});
         setShowPrompt(false);
       }
     });
 
     return () => unsub();
-  }, [user?.$id, userBatches]);
+  }, [user?.$id, batchIdsKey]);
 
   // Show permission prompt if not yet decided
   useEffect(() => {
     if (!user?.$id || !pushNotificationService.isSupported()) return;
 
     const permission = pushNotificationService.getPermission();
-
-    // If already granted but not yet subscribed via Web Push, subscribe silently
-    if (permission === "granted" && webPushSubscriptionService.isSupported()) {
-      const batchIds = (userBatches || []).map((b) => b.$id).filter(Boolean);
-      webPushSubscriptionService.subscribeAndSave(user.$id, batchIds).catch(() => {});
-      return;
-    }
-
     if (permission !== "default") return;
 
     // Check if user dismissed prompt recently

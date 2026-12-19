@@ -133,44 +133,88 @@ export class BatchRequestService {
     }
   }
   
-  // Get pending requests for multiple batches at once
+  // Get pending requests for multiple batches at once (deduped for concurrent callers)
   async getPendingRequestsForBatches(batchIds) {
     if (!batchIds || batchIds.length === 0) return [];
 
-    try {
-      const queries = [
-        Query.equal("batchId", batchIds),
-        Query.equal("status", "pending"),
-        Query.orderDesc("$createdAt")
-      ];
+    const key = `pending:${[...batchIds].sort().join(",")}`;
+    if (!this._inflightRequests) this._inflightRequests = new Map();
+    if (!this._requestsCache) this._requestsCache = new Map();
 
-      const response = await this.database.listRows({
-        databaseId: conf.databaseId,
-        tableId: conf.batchRequestsCollectionId,
-        queries: queries
-      });
-      return response.rows || response.documents || [];
-    } catch (error) {
-      console.error(`Appwrite error: getPendingRequestsForBatches:`, error);
-      throw new Error(`Error: ${error.message}`);
+    const cached = this._requestsCache.get(key);
+    if (cached && Date.now() - cached.ts < 3000) {
+      return cached.data;
     }
+
+    if (this._inflightRequests.has(key)) {
+      return this._inflightRequests.get(key);
+    }
+
+    const promise = (async () => {
+      try {
+        const queries = [
+          Query.equal("batchId", batchIds),
+          Query.equal("status", "pending"),
+          Query.orderDesc("$createdAt")
+        ];
+
+        const response = await this.database.listRows({
+          databaseId: conf.databaseId,
+          tableId: conf.batchRequestsCollectionId,
+          queries: queries
+        });
+        const rows = response.rows || response.documents || [];
+        this._requestsCache.set(key, { data: rows, ts: Date.now() });
+        return rows;
+      } catch (error) {
+        console.error(`Appwrite error: getPendingRequestsForBatches:`, error);
+        throw new Error(`Error: ${error.message}`);
+      } finally {
+        this._inflightRequests.delete(key);
+      }
+    })();
+
+    this._inflightRequests.set(key, promise);
+    return promise;
   }
   
-  // Get requests for a specific student
+  // Get requests for a specific student (deduped for concurrent callers)
   async getStudentRequests(studentId) {
     if (!studentId) throw new Error("studentId is required");
 
-    try {
-      const response = await this.database.listRows({
-        databaseId: conf.databaseId,
-        tableId: conf.batchRequestsCollectionId,
-        queries: [Query.equal("studentId", studentId)]
-      });
-      return response.rows || response.documents || [];
-    } catch (error) {
-      console.error(`Appwrite error: getStudentRequests:`, error);
-      throw new Error(`Error: ${error.message}`);
+    const key = `student:${studentId}`;
+    if (!this._inflightRequests) this._inflightRequests = new Map();
+    if (!this._requestsCache) this._requestsCache = new Map();
+
+    const cached = this._requestsCache.get(key);
+    if (cached && Date.now() - cached.ts < 3000) {
+      return cached.data;
     }
+
+    if (this._inflightRequests.has(key)) {
+      return this._inflightRequests.get(key);
+    }
+
+    const promise = (async () => {
+      try {
+        const response = await this.database.listRows({
+          databaseId: conf.databaseId,
+          tableId: conf.batchRequestsCollectionId,
+          queries: [Query.equal("studentId", studentId)]
+        });
+        const rows = response.rows || response.documents || [];
+        this._requestsCache.set(key, { data: rows, ts: Date.now() });
+        return rows;
+      } catch (error) {
+        console.error(`Appwrite error: getStudentRequests:`, error);
+        throw new Error(`Error: ${error.message}`);
+      } finally {
+        this._inflightRequests.delete(key);
+      }
+    })();
+
+    this._inflightRequests.set(key, promise);
+    return promise;
   }
 
   // Update request status (e.g., approve or reject)
