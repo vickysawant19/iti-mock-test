@@ -501,6 +501,47 @@ class NewAttendanceService {
     }
   }
 
+  // Fetch raw per-month pre-aggregated stats rows for a student (single query, cacheable client-side)
+  async getStudentMonthlyStatsRows(
+    userId,
+    batchId,
+    startDate = null,
+    endDate = null,
+  ) {
+    if (!userId || !batchId) return [];
+    try {
+      const queries = [
+        Query.equal("userId", userId),
+        Query.equal("batchId", batchId),
+        Query.limit(100),
+      ];
+
+      if (startDate) {
+        const startMonth = String(startDate).substring(0, 7);
+        queries.push(Query.greaterThanEqual("yearMonth", startMonth));
+      }
+      if (endDate) {
+        const endMonth = String(endDate).substring(0, 7);
+        queries.push(Query.lessThanEqual("yearMonth", endMonth));
+      }
+
+      const response = await this.database.listRows({
+        databaseId: conf.databaseId,
+        tableId:
+          conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats",
+        queries,
+      });
+
+      return response.rows || response.documents || [];
+    } catch (error) {
+      console.error(
+        "[newAttendanceService] getStudentMonthlyStatsRows error:",
+        error,
+      );
+      throw error;
+    }
+  }
+
   // Get attendance statistics for a student (Fast pre-aggregated query from monthlyAttendanceStats)
   async getStudentAttendanceStats(
     userId,

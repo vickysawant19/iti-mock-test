@@ -1,5 +1,5 @@
 import React from "react";
-import { Award, TrendingUp, TrendingDown, Calendar, Clock } from "lucide-react";
+import { Award, TrendingUp, TrendingDown, Calendar, CalendarDays, Clock } from "lucide-react";
 import { format, subMonths, parseISO } from "date-fns";
 
 // ─── Reusable skeleton shimmer block ─────────────────────────────────────────
@@ -56,19 +56,21 @@ const StatGridSkeleton = ({ accent = "indigo" }) => {
 };
 
 // ─── Right-panel stats (full sidebar) ─────────────────────────────────────────
-export const RightPanelStats = ({
+export const RightPanelStats = React.memo(({
   stats,
   overallStats,
+  overallToTodayStats,
   monthlyStats,
   leaveQuota,
   currentMonth,
   batchData,
+  enrollmentDate,
   selectedDate,
   isLoadingMonthly = false,
   isLoadingOverall = false,
   pendingPreviousCount = 0,
 }) => {
-  // Monthly stats (current month, derived from local records)
+  // Monthly stats (currently viewed month, derived from local records)
   const curWorking = (monthlyStats?.presentDays || 0) + (monthlyStats?.absentDays || 0);
   const curPresent = monthlyStats?.presentDays || 0;
   const curAbsent  = monthlyStats?.absentDays  || 0;
@@ -77,29 +79,39 @@ export const RightPanelStats = ({
   // Detail from stats prop (includes holiday / leave)
   const { holidayDays: curHolidayDays = 0 } = stats || {};
 
-  // Historical stats: batch start → end of previous month
+  // Historical stats: enrollment/batch start → end of month prior to viewed month
   const ovPresent = overallStats?.presentDays || 0;
   const ovAbsent  = overallStats?.absentDays  || 0;
 
-  // ── Combined performance: batch start → TODAY ──────────────────────────────
-  // No extra API call needed — we add historical (prev months) + current month.
-  const totalPresent = ovPresent + curPresent;
-  const totalAbsent  = ovAbsent  + curAbsent;
+  // ── Combined performance: enrollment/batch start → TODAY ─────────────────
+  // Uses overallToTodayStats when provided so browsing past months never alters
+  // the "Start → Today" cumulative ring.
+  const totalPresent = overallToTodayStats ? (overallToTodayStats.presentDays || 0) : (ovPresent + curPresent);
+  const totalAbsent  = overallToTodayStats ? (overallToTodayStats.absentDays || 0)  : (ovAbsent + curAbsent);
   const totalWorking = totalPresent + totalAbsent;
-  const totalRate    = totalWorking > 0
-    ? Number(((totalPresent / totalWorking) * 100).toFixed(1))
-    : 0;
+  const totalRate    = overallToTodayStats
+    ? (overallToTodayStats.attendancePercentage || 0)
+    : (totalWorking > 0 ? Number(((totalPresent / totalWorking) * 100).toFixed(1)) : 0);
 
   const isGoodStanding = totalRate >= 75;
 
-  // Historical Breakdown stats (Batch Start → Prev Month End)
+  // Historical Breakdown stats (Start → Prev Month End)
   const ovWorking = ovPresent + ovAbsent;
   const ovRate    = overallStats?.attendancePercentage || 0;
 
-  // Labels
-  const batchStartLabel = batchData?.start_date
-    ? format(parseISO(batchData.start_date), "MMM yyyy")
-    : "Batch Start";
+  // Labels (prefer student's enrollmentDate over batch start_date)
+  const startSource = enrollmentDate || batchData?.start_date;
+  let batchStartLabel = "Batch Start";
+  if (startSource) {
+    try {
+      const parsedStart = typeof startSource === "string" ? parseISO(startSource) : new Date(startSource);
+      if (!Number.isNaN(parsedStart.getTime())) {
+        batchStartLabel = format(parsedStart, "MMM yyyy");
+      }
+    } catch {
+      batchStartLabel = "Batch Start";
+    }
+  }
   const todayLabel = format(new Date(), "dd MMM yyyy");
   const prevMonthLabel = format(subMonths(selectedDate || new Date(), 1), "MMM yyyy");
 
@@ -210,7 +222,7 @@ export const RightPanelStats = ({
             </div>
             {pendingPreviousCount > 0 && (
               <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 animate-pulse shadow-xs"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 animate-pulse motion-reduce:animate-none shadow-xs"
                 title={`${pendingPreviousCount} attendance request(s) pending approval from previous months`}
               >
                 <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
@@ -236,48 +248,66 @@ export const RightPanelStats = ({
       )}
 
       {/* ── Annual Leave Quotas Card ── */}
-      {leaveQuota && (
-        <div className="bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 rounded-3xl p-4 border border-amber-200 dark:border-amber-900/50 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm">🌴</span>
-              <h4 className="text-[10px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-widest">
-                Annual Leave Quotas
-              </h4>
-            </div>
-            <span className="text-[10px] text-amber-700/80 dark:text-amber-400 font-bold">
-              {new Date().getFullYear()}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {/* Casual Leave */}
-            <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-amber-100 dark:border-amber-900/30">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">Casual Leave</span>
-              <div className="text-base font-black text-amber-700 dark:text-amber-300 mt-0.5">
-                {leaveQuota.clRemaining} <span className="text-[10px] font-normal text-slate-500">/ 12 left</span>
+      {leaveQuota && (() => {
+        const clPct = Math.min(100, Math.round(((leaveQuota.clRemaining ?? 12) / (leaveQuota.clTotal || 12)) * 100));
+        const slPct = Math.min(100, Math.round(((leaveQuota.slDaysRemaining ?? 15) / (leaveQuota.slTotalDays || 15)) * 100));
+        return (
+          <div className="bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 rounded-3xl p-4 border border-amber-200 dark:border-amber-900/50 shadow-sm">
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-1.5">
+                <CalendarDays className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+                <h4 className="text-[10px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-widest">
+                  Annual Leave Quotas
+                </h4>
               </div>
-              <span className="text-[9px] text-slate-400 block mt-0.5">
-                Used: {leaveQuota.clUsed || 0}{leaveQuota.clPending ? ` (${leaveQuota.clPending} pend)` : ""}
+              <span className="text-[10px] text-amber-700/80 dark:text-amber-400 font-bold">
+                {new Date().getFullYear()}
               </span>
             </div>
 
-            {/* Sick Leave */}
-            <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-sky-100 dark:border-sky-900/30">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">Sick Leave</span>
-              <div className="text-base font-black text-sky-700 dark:text-sky-300 mt-0.5">
-                {leaveQuota.slDaysRemaining} <span className="text-[10px] font-normal text-slate-500">/ 15d left</span>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {/* Casual Leave */}
+              <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-amber-100 dark:border-amber-900/30">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">Casual Leave</span>
+                <div className="text-base font-black text-amber-700 dark:text-amber-300 mt-0.5">
+                  {leaveQuota.clRemaining} <span className="text-[10px] font-normal text-slate-500">/ 12 left</span>
+                </div>
+                <div className="w-full h-1.5 bg-amber-100 dark:bg-amber-950/60 rounded-full overflow-hidden my-1.5">
+                  <div
+                    className="h-full bg-amber-500 dark:bg-amber-400 rounded-full transition-all duration-500"
+                    style={{ width: `${clPct}%` }}
+                  />
+                </div>
+                <span className="text-[9px] text-slate-400 block">
+                  Used: {leaveQuota.clUsed || 0}{leaveQuota.clPending ? ` (${leaveQuota.clPending} pend)` : ""}
+                </span>
               </div>
-              <span className="text-[9px] text-slate-400 block mt-0.5">
-                Used: {leaveQuota.slDaysUsed || 0}d{leaveQuota.slDaysPending ? ` (${leaveQuota.slDaysPending} pend)` : ""}
-              </span>
+
+              {/* Sick Leave */}
+              <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-sky-100 dark:border-sky-900/30">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">Sick Leave</span>
+                <div className="text-base font-black text-sky-700 dark:text-sky-300 mt-0.5">
+                  {leaveQuota.slDaysRemaining} <span className="text-[10px] font-normal text-slate-500">/ 15d left</span>
+                </div>
+                <div className="w-full h-1.5 bg-sky-100 dark:bg-sky-950/60 rounded-full overflow-hidden my-1.5">
+                  <div
+                    className="h-full bg-sky-500 dark:bg-sky-400 rounded-full transition-all duration-500"
+                    style={{ width: `${slPct}%` }}
+                  />
+                </div>
+                <span className="text-[9px] text-slate-400 block">
+                  Used: {leaveQuota.slDaysUsed || 0}d{leaveQuota.slDaysPending ? ` (${leaveQuota.slDaysPending} pend)` : ""}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
     </div>
   );
-};
+});
+
+RightPanelStats.displayName = "RightPanelStats";
 
 

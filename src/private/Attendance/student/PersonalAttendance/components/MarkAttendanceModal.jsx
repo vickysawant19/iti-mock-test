@@ -1,5 +1,5 @@
-import React, { useMemo, useState, useEffect } from "react";
-import { format, eachDayOfInterval } from "date-fns";
+import { useMemo, useState, useEffect, useRef } from "react";
+import { format, eachDayOfInterval, parseISO } from "date-fns";
 import {
   Check,
   X,
@@ -9,11 +9,7 @@ import {
   AlertCircle,
   Calendar,
   CalendarRange,
-  Coffee,
-  HeartPulse,
-  Sparkles,
   Info,
-  ChevronRight,
   RotateCcw,
   Edit3,
   Trash2,
@@ -25,6 +21,15 @@ const isSecondOrFourthSaturday = (dateObj) => {
   if (dateObj.getDay() !== 6) return false;
   const weekNumber = Math.ceil(dateObj.getDate() / 7);
   return weekNumber === 2 || weekNumber === 4;
+};
+
+const parseLocalDate = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const str = String(value).trim();
+  if (!str) return null;
+  const d = /^\d{4}-\d{2}-\d{2}/.test(str) ? parseISO(str) : new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d;
 };
 
 const STATUS_OPTIONS = [
@@ -125,12 +130,19 @@ const MarkAttendanceModal = ({
   const [isCancellingPending, setIsCancellingPending] = useState(false);
   const [pendingEditStatus, setPendingEditStatus] = useState("present");
   const [pendingEditReason, setPendingEditReason] = useState("");
+  const closeTimerRef = useRef(null);
 
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const todayStr = useMemo(() => format(new Date(), "yyyy-MM-dd"), []);
   const initialDate = selectedDate || todayStr;
 
   const [startDate, setStartDate] = useState(initialDate);
   const [endDate, setEndDate] = useState(initialDate);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -149,48 +161,63 @@ const MarkAttendanceModal = ({
     }
   }, [isOpen, selectedDate, todayStr]);
 
+  // Reset resubmit/edit modes when user changes the date picker to a different date
+  useEffect(() => {
+    setIsResubmitting(false);
+    setIsEditingPending(false);
+  }, [startDate]);
+
   const enrollDateStr = useMemo(() => {
     if (!enrollmentDate) return null;
     if (typeof enrollmentDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(enrollmentDate)) {
       return enrollmentDate;
     }
-    try {
-      return format(new Date(enrollmentDate), "yyyy-MM-dd");
-    } catch {
-      return null;
-    }
+    const d = parseLocalDate(enrollmentDate);
+    return d ? format(d, "yyyy-MM-dd") : null;
   }, [enrollmentDate]);
 
   const isToday = startDate === todayStr && rangeMode === "single";
   const isPast = rangeMode === "range" || startDate < todayStr;
   const isBeforeEnrollment = enrollDateStr ? startDate < enrollDateStr : false;
 
+  // Dynamically resolve the attendance record for the currently chosen startDate
+  // so changing the date picker inside the modal stays in sync.
+  const activeAttendance = useMemo(() => {
+    if (startDate === todayStr && todayAttendance) return todayAttendance;
+    if (existingAttendanceByDate instanceof Map && existingAttendanceByDate.has(startDate)) {
+      return existingAttendanceByDate.get(startDate);
+    }
+    if (startDate === selectedDate) return selectedAttendance;
+    return null;
+  }, [startDate, todayStr, todayAttendance, existingAttendanceByDate, selectedDate, selectedAttendance]);
+
   const distance = useMemo(() => {
     if (!deviceLocation || !batchData?.location) return Infinity;
-    return calculateDistance(
+    const dist = calculateDistance(
       deviceLocation.lat,
       deviceLocation.lon,
       batchData.location.lat,
       batchData.location.lon
     );
+    return dist === null ? Infinity : dist;
   }, [deviceLocation, batchData?.location, calculateDistance]);
 
   const maxRadius = (Number(batchData?.circleRadius) || 1000) + 75;
   const distPercent = Math.min((distance / maxRadius) * 100, 100);
 
-  const currentStatus = String(selectedAttendance?.status || "").toLowerCase();
+  const currentStatus = String(activeAttendance?.status || "").toLowerCase();
   const todayStatus = String(todayAttendance?.status || "").toLowerCase();
   const effectiveStatus = isToday ? todayStatus : currentStatus;
   const isPresent = effectiveStatus === "present";
   const isAbsent  = effectiveStatus === "absent";
   const isLeave   = effectiveStatus === "leave";
 
-  const isPending = selectedAttendance?.verificationStatus === "PENDING";
-  const isPendingCorrection = isPending && selectedAttendance?.remarks?.includes("[CORRECTION_REQUEST]");
-  const isRejected = selectedAttendance?.verificationStatus === "REJECTED";
-  const rejectionReason = selectedAttendance?.rejectionReason;
+  const isPending = activeAttendance?.verificationStatus === "PENDING";
+  const isPendingCorrection = isPending && activeAttendance?.remarks?.includes("[CORRECTION_REQUEST]");
+  const isRejected = activeAttendance?.verificationStatus === "REJECTED";
+  const rejectionReason = activeAttendance?.rejectionReason;
 
-  const isVerified = selectedAttendance?.verificationStatus === "VERIFIED" && !selectedAttendance?.autoGenerated;
+  const isVerified = activeAttendance?.verificationStatus === "VERIFIED" && !activeAttendance?.autoGenerated;
   const isVerifiedAbsent = isVerified && isAbsent;
   const isVerifiedNonAbsent = isVerified && !isAbsent;
 
@@ -200,8 +227,11 @@ const MarkAttendanceModal = ({
       return { workingDays: [startDate], skippedDays: [], totalDays: 1 };
     }
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    const start = parseLocalDate(startDate);
+    const end = parseLocalDate(endDate);
+    if (!start || !end || start > end) {
+      return { workingDays: [], skippedDays: [], totalDays: 0 };
+    }
     const days = eachDayOfInterval({ start, end });
 
     const workingDays = [];
@@ -290,18 +320,18 @@ const MarkAttendanceModal = ({
     : (!isBeforeEnrollment && distance !== Infinity && distance <= maxRadius && !isPresent);
 
   const handleStartEditPending = () => {
-    const rawSt = selectedAttendance?.leaveType || selectedAttendance?.status || selectedAttendance?.attendanceStatus || "present";
+    const rawSt = activeAttendance?.leaveType || activeAttendance?.status || activeAttendance?.attendanceStatus || "present";
     setPendingEditStatus(rawSt.toLowerCase());
-    const rawRemarks = (selectedAttendance?.remarks || "").replace("[CORRECTION_REQUEST]", "").trim();
+    const rawRemarks = (activeAttendance?.remarks || "").replace("[CORRECTION_REQUEST]", "").trim();
     setPendingEditReason(rawRemarks);
     setIsEditingPending(true);
   };
 
   const handleCancelPending = async () => {
-    if (isCancellingPending || !onCancelRequest || !selectedAttendance) return;
+    if (isCancellingPending || !onCancelRequest || !activeAttendance) return;
     setIsCancellingPending(true);
     try {
-      await onCancelRequest(selectedAttendance);
+      await onCancelRequest(activeAttendance);
       onClose();
     } catch (err) {
       console.error(err);
@@ -311,11 +341,11 @@ const MarkAttendanceModal = ({
   };
 
   const handleUpdatePending = async () => {
-    if (isMarking || !onUpdateRequest || !selectedAttendance) return;
+    if (isMarking || !onUpdateRequest || !activeAttendance) return;
     if (!pendingEditReason.trim()) return;
     setIsMarking(true);
     try {
-      await onUpdateRequest(selectedAttendance, {
+      await onUpdateRequest(activeAttendance, {
         status: pendingEditStatus,
         remarks: pendingEditReason.trim(),
       });
@@ -336,40 +366,53 @@ const MarkAttendanceModal = ({
     setIsMarking(true);
 
     try {
+      let didSucceed = false;
+      let submittedCount = 1;
+
       if (isPast && rangeMode === "range") {
         const datesToSubmit = rangeAnalysis.workingDays;
         const remarksText = pastReason.trim() + ` [Past Date Range: ${startDate} to ${endDate}]`;
 
         if (typeof onMarkMultipleAttendance === "function") {
-          await onMarkMultipleAttendance({
+          const res = await onMarkMultipleAttendance({
             dates: datesToSubmit,
             status: finalStatus,
             remarks: remarksText,
           });
+          submittedCount = Array.isArray(res) ? res.length : 0;
+          didSucceed = submittedCount > 0;
         } else {
+          let count = 0;
           for (const d of datesToSubmit) {
-            await onMarkAttendance(d, finalStatus, remarksText);
+            const res = await onMarkAttendance(d, finalStatus, remarksText);
+            if (res) count += 1;
           }
+          submittedCount = count;
+          didSucceed = count > 0;
         }
-        setMarkedResult({ status: finalStatus, count: datesToSubmit.length });
       } else {
         const remarksText = isPast
           ? (pastReason.trim() || `Past attendance request (${startDate})`)
           : (locationText || `Marked from student app (${startDate})`);
 
-        await onMarkAttendance(
+        const res = await onMarkAttendance(
           startDate,
           finalStatus,
-          remarksText
+          remarksText,
+          { allowResubmit: isResubmitting }
         );
-        setMarkedResult({ status: finalStatus, count: 1 });
+        didSucceed = Boolean(res);
       }
 
-      setTimeout(() => {
-        onClose();
-        setMarkedResult(null);
-        setPastReason("");
-      }, 2200);
+      if (didSucceed) {
+        setMarkedResult({ status: finalStatus, count: submittedCount, isPending: isPast });
+        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = setTimeout(() => {
+          onClose();
+          setMarkedResult(null);
+          setPastReason("");
+        }, 2000);
+      }
     } catch (error) {
       console.error(error);
     } finally {
@@ -377,12 +420,21 @@ const MarkAttendanceModal = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const showSuccess = markedResult !== null;
 
   const statusBadgeClass = isPending
-    ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 animate-pulse"
+    ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 animate-pulse motion-reduce:animate-none"
     : isRejected
     ? "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300"
     : isPresent
@@ -394,7 +446,7 @@ const MarkAttendanceModal = ({
     : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300";
 
   const dotClass = isPending
-    ? "bg-amber-500 animate-ping"
+    ? "bg-amber-500 animate-ping motion-reduce:animate-none"
     : isRejected
     ? "bg-rose-500"
     : isPresent
@@ -406,7 +458,13 @@ const MarkAttendanceModal = ({
     : "bg-slate-400";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4 animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4 animate-in fade-in duration-200"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mark-attendance-modal-title"
+    >
       <div
         className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden translate-y-0 animate-in slide-in-from-bottom flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
@@ -418,7 +476,10 @@ const MarkAttendanceModal = ({
           {/* Modal Header */}
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <h2
+                id="mark-attendance-modal-title"
+                className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2"
+              >
                 {isPast ? "Past Attendance Request" : "Mark Today's Attendance"}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -428,8 +489,10 @@ const MarkAttendanceModal = ({
               </p>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+              aria-label="Close modal"
+              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <X className="w-5 h-5" />
             </button>
@@ -566,7 +629,7 @@ const MarkAttendanceModal = ({
                   <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/80 dark:border-amber-600 dark:bg-amber-950/60 p-5 space-y-4 shadow-sm">
                     <div className="flex items-center gap-3 pb-3 border-b border-amber-200 dark:border-amber-800">
                       <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-bold shadow-xs">
-                        <Clock className="w-5 h-5 animate-pulse" />
+                        <Clock className="w-5 h-5 animate-pulse motion-reduce:animate-none" />
                       </div>
                       <div>
                         <h3 className="font-extrabold text-sm text-amber-950 dark:text-amber-100 flex items-center gap-2">
@@ -597,26 +660,26 @@ const MarkAttendanceModal = ({
                       <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
                         <span className="font-medium">Requested Status:</span>
                         <span className="font-extrabold px-2 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 text-[11px] border border-amber-300 dark:border-amber-700">
-                          {selectedAttendance?.leaveType || selectedAttendance?.attendanceStatus || selectedAttendance?.status || "Present"}
+                          {activeAttendance?.leaveType || activeAttendance?.attendanceStatus || activeAttendance?.status || "Present"}
                         </span>
                       </div>
 
-                      {selectedAttendance?.markedAt && (
+                      {activeAttendance?.markedAt && (
                         <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
                           <span className="font-medium">Submitted On:</span>
                           <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {format(new Date(selectedAttendance.markedAt), "MMM d, yyyy • hh:mm a")}
+                            {format(new Date(activeAttendance.markedAt), "MMM d, yyyy • hh:mm a")}
                           </span>
                         </div>
                       )}
 
-                      {selectedAttendance?.remarks && (
+                      {activeAttendance?.remarks && (
                         <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                           <span className="font-bold text-[10px] uppercase text-slate-400 block mb-0.5">
                             Your Submitted Reason:
                           </span>
                           <p className="italic text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-lg border border-slate-200/60 dark:border-slate-700/60">
-                            "{selectedAttendance.remarks.replace("[CORRECTION_REQUEST]", "").trim()}"
+                            "{activeAttendance.remarks.replace("[CORRECTION_REQUEST]", "").trim()}"
                           </p>
                         </div>
                       )}
@@ -742,11 +805,11 @@ const MarkAttendanceModal = ({
                         {effectiveStatus}
                       </span>
                     </div>
-                    {selectedAttendance?.markedAt && (
+                    {activeAttendance?.markedAt && (
                       <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
                         <span className="font-medium">Marked At:</span>
                         <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {format(new Date(selectedAttendance.markedAt), "MMM d, yyyy • hh:mm a")}
+                          {format(new Date(activeAttendance.markedAt), "MMM d, yyyy • hh:mm a")}
                         </span>
                       </div>
                     )}
@@ -771,8 +834,9 @@ const MarkAttendanceModal = ({
             ) : (
             <div className="space-y-4">
               {isBeforeEnrollment && (
-                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold text-center">
-                  ⚠️ Attendance marking is disabled before your enrollment date ({enrollDateStr}).
+                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 text-center">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Attendance marking is disabled before your enrollment date ({enrollDateStr}).</span>
                 </div>
               )}
 
@@ -855,8 +919,9 @@ const MarkAttendanceModal = ({
 
                         {rangeAnalysis.skippedDays.length > 0 && (
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            <span className="font-semibold text-amber-700 dark:text-amber-400">
-                              ℹ️ Skipped ({rangeAnalysis.skippedDays.length}):
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400">
+                              <Info className="w-3.5 h-3.5 shrink-0" />
+                              Skipped ({rangeAnalysis.skippedDays.length}):
                             </span>{" "}
                             {rangeAnalysis.skippedDays.map((s, idx) => (
                               <span key={s.date} className="inline-block mr-1">
@@ -867,8 +932,9 @@ const MarkAttendanceModal = ({
                         )}
 
                         {rangeAnalysis.workingDays.length === 0 && (
-                          <p className="text-rose-600 font-bold text-xs pt-1">
-                            ⚠️ No working days found in this range. All dates are holidays or weekends.
+                          <p className="text-rose-600 dark:text-rose-400 font-bold text-xs pt-1 flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>No working days found in this range. All dates are holidays or weekends.</span>
                           </p>
                         )}
                       </div>
@@ -1023,8 +1089,9 @@ const MarkAttendanceModal = ({
                       </p>
                     </div>
                     {isMarkingAllowed && !locLoading && (
-                      <div className="bg-emerald-100/80 text-emerald-700 border border-emerald-200/50 text-xs font-bold px-3 py-1 rounded-full flex-shrink-0">
-                        ✓ In Range
+                      <div className="inline-flex items-center gap-1 bg-emerald-100/80 text-emerald-700 border border-emerald-200/50 text-xs font-bold px-3 py-1 rounded-full flex-shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>In Range</span>
                       </div>
                     )}
                     {!isMarkingAllowed && !locLoading && !locError && (
@@ -1124,7 +1191,7 @@ const MarkAttendanceModal = ({
                         ? <Loader2 className="w-4 h-4 animate-spin" />
                         : <Check className="w-4 h-4" />
                       }
-                      {isPresent ? "✓ Present" : "Mark Present"}
+                      {isPresent ? "Present" : "Mark Present"}
                     </button>
 
                     <button
@@ -1143,7 +1210,7 @@ const MarkAttendanceModal = ({
                         ? <Loader2 className="w-4 h-4 animate-spin" />
                         : <X className="w-4 h-4" />
                       }
-                      {isAbsent ? "✗ Absent" : "Mark Absent"}
+                      {isAbsent ? "Absent" : "Mark Absent"}
                     </button>
                   </div>
                 )}
@@ -1160,15 +1227,49 @@ const MarkAttendanceModal = ({
             )
           ) : (
             /* Success State */
-            <div className="mt-4 flex flex-col items-center justify-center p-8 rounded-2xl animate-in zoom-in-95 duration-300 bg-indigo-50 dark:bg-indigo-900/10 border border-indigo-100 dark:border-indigo-800/30">
-              <div className="text-4xl mb-4">⏳</div>
-              <h3 className="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">
-                Request Submitted for Instructor Verification!
+            <div
+              className={`mt-4 flex flex-col items-center justify-center p-8 rounded-2xl animate-in zoom-in-95 duration-300 border ${
+                markedResult?.isPending
+                  ? "bg-indigo-50 dark:bg-indigo-900/10 border-indigo-100 dark:border-indigo-800/30"
+                  : "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-800/30"
+              }`}
+            >
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-4 ${
+                  markedResult?.isPending
+                    ? "bg-indigo-600 text-white"
+                    : "bg-emerald-600 text-white"
+                }`}
+              >
+                {markedResult?.isPending ? (
+                  <Clock className="w-6 h-6" />
+                ) : (
+                  <CheckCircle2 className="w-6 h-6" />
+                )}
+              </div>
+              <h3
+                className={`text-lg font-extrabold text-center ${
+                  markedResult?.isPending
+                    ? "text-indigo-600 dark:text-indigo-400"
+                    : "text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {markedResult?.isPending
+                  ? "Request Submitted for Instructor Verification!"
+                  : "Today's Attendance Marked!"}
               </h3>
-              <p className="text-sm mt-1 font-medium text-center text-indigo-700/70 dark:text-indigo-400/70">
-                {markedResult?.count > 1
-                  ? `Successfully submitted ${markedResult?.count} day(s) as ${markedResult?.status.toUpperCase()} for review.`
-                  : `Your request has been sent to your instructor for verification.`}
+              <p
+                className={`text-sm mt-1 font-medium text-center ${
+                  markedResult?.isPending
+                    ? "text-indigo-700/70 dark:text-indigo-400/70"
+                    : "text-emerald-700/80 dark:text-emerald-400/80"
+                }`}
+              >
+                {markedResult?.isPending
+                  ? markedResult?.count > 1
+                    ? `Successfully submitted ${markedResult?.count} day(s) as ${markedResult?.status.toUpperCase()} for review.`
+                    : "Your request has been sent to your instructor for verification."
+                  : `Your attendance for ${startDate} has been recorded as ${String(markedResult?.status || "present").toUpperCase()}.`}
               </p>
             </div>
           )}

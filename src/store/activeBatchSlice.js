@@ -73,10 +73,15 @@ export const initializeActiveBatch = createAsyncThunk(
 
           userBatches = (fetchedBatches || []).map(batch => {
             const relatedReq = approvedRequests.find(req => req.batchId === batch.$id);
+            const relatedEnrollment = (studentBatches || []).find(sb => {
+              const sbBatchId = typeof sb?.batchId === "object" ? sb.batchId?.$id : sb?.batchId;
+              return sbBatchId === batch.$id;
+            });
             return {
               ...batch,
               isCurrentBatch: relatedReq?.isCurrentBatch || false,
-              _requestId: relatedReq?.$id
+              _requestId: relatedReq?.$id,
+              enrollmentDate: relatedEnrollment?.enrollmentDate ?? relatedEnrollment?.joinedAt ?? null,
             };
           });
         }
@@ -195,7 +200,17 @@ export const setActiveBatch = createAsyncThunk(
       localStorage.setItem(`activeBatch_${userId}`, batchId);
 
       // 2. Fetch full new active batch data to populate store immediately
-      const newActiveBatchData = await batchService.getBatch(batchId);
+      const fetchedBatchData = await batchService.getBatch(batchId);
+      const matchingBatch = (currentBatches || []).find((b) => b.$id === batchId);
+      const newActiveBatchData = fetchedBatchData
+        ? {
+            ...fetchedBatchData,
+            enrollmentDate:
+              matchingBatch?.enrollmentDate ??
+              fetchedBatchData?.enrollmentDate ??
+              null,
+          }
+        : fetchedBatchData;
 
       // 3. Fire and forget DB update (Optimistic UI approach)
       try {

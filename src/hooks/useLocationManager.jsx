@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { haversineDistance } from "@/utils/haversineDistance";
 
 // Module-level cache — persists for the lifetime of the page session.
@@ -19,7 +19,10 @@ const useLocationManager = (enableLocation = false) => {
 
   // Set up continuous location tracking
   useEffect(() => {
-    if (!enableLocation) return;  // disabled — skip GPS tracking
+    if (!enableLocation) {
+      setLoading(false);
+      return; // disabled — skip GPS tracking
+    }
     setLoading(true);
 
     // Check if geolocation is available
@@ -99,7 +102,7 @@ const useLocationManager = (enableLocation = false) => {
   }, [enableLocation]);
 
   // Manual refresh method (if needed)
-  const getDeviceLocation = () => {
+  const getDeviceLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setError({
         code: "GEOLOCATION_NOT_SUPPORTED",
@@ -160,7 +163,7 @@ const useLocationManager = (enableLocation = false) => {
         maximumAge: 0,
       }
     );
-  };
+  }, []);
 
   // Fetch location text from coordinates
   const fetchLocationText = async (lat, lon) => {
@@ -177,7 +180,7 @@ const useLocationManager = (enableLocation = false) => {
   };
 
   // Calculate distance between any two coordinate pairs
-  const calculateDistance = (lat1, lon1, lat2, lon2) => {
+  const calculateDistance = useCallback((lat1, lon1, lat2, lon2) => {
     if (!lat1 || !lon1 || !lat2 || !lon2) {
       console.error("Invalid coordinates provided to calculateDistance");
       return null;
@@ -187,7 +190,7 @@ const useLocationManager = (enableLocation = false) => {
     const coords2 = { lat: lat2, lon: lon2 };
 
     return haversineDistance(coords1, coords2);
-  };
+  }, []);
 
   // Update location text when device location changes.
   // Only calls the reverse-geocode API when the user has moved > 200m from
