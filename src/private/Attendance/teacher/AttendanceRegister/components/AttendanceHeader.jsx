@@ -41,6 +41,9 @@ const AttendanceHeader = memo(function AttendanceHeader({
   setCompactView,
   selectedStudentName = null,
   onClearSelectedStudent = null,
+  lowAttendanceOnly = false,
+  onToggleLowAttendance = null,
+  lowAttendanceCount = 0,
 }) {
   const loadingAttendance = loading?.attendance;
   const loadingStats = loading?.stats;
@@ -120,9 +123,9 @@ const AttendanceHeader = memo(function AttendanceHeader({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 flex-1 min-w-0 justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 flex-1 min-w-0 sm:justify-end w-full sm:w-auto">
             {/* Batch Selector */}
-            <div className="relative min-w-[140px] flex-1 sm:flex-none sm:w-[210px] xl:w-[240px]">
+            <div className="relative w-full sm:w-[210px] xl:w-[240px]">
               <select
                 id="batch-select"
                 value={selectedBatch}
@@ -152,134 +155,139 @@ const AttendanceHeader = memo(function AttendanceHeader({
               </div>
             </div>
 
-            {/* Month & Year Navigator */}
-            <div
-              className={`flex items-center gap-0.5 bg-black/20 dark:bg-slate-900/70 p-0.5 rounded-lg border transition-colors shrink-0 ${
-                isLoading
-                  ? "border-amber-300/60"
-                  : "border-white/25 dark:border-slate-800"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={handlePrevMonth}
-                disabled={isLoading || isAtMin}
-                className="p-1 rounded-md bg-white/15 hover:bg-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors disabled:opacity-30 cursor-pointer"
-                title="Previous Month"
+            {/* Month Picker + Pending + Verify Stats stay on one clean row on mobile */}
+            <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
+              {/* Month & Year Navigator */}
+              <div
+                className={`flex items-center gap-0.5 bg-black/20 dark:bg-slate-900/70 p-0.5 rounded-lg border transition-colors shrink-0 ${
+                  isLoading
+                    ? "border-amber-300/60"
+                    : "border-white/25 dark:border-slate-800"
+                }`}
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  disabled={isLoading || isAtMin}
+                  className="p-1 rounded-md bg-white/15 hover:bg-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors disabled:opacity-30 cursor-pointer"
+                  title="Previous Month"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
 
-              <div className="flex items-center">
-                <div className="relative">
-                  <select
-                    id="register-month-select"
-                    value={activeMonth}
-                    disabled={isLoading}
-                    onChange={(e) => onMonthSelect(Number(e.target.value))}
-                    className="bg-transparent text-white font-extrabold text-xs px-1.5 py-0.5 focus:outline-none cursor-pointer appearance-none pr-4"
-                  >
-                    {availableMonths.map(({ label, index }) => (
-                      <option
-                        key={label}
-                        value={index}
-                        className="text-slate-900 dark:text-slate-100"
-                      >
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-3 w-3 text-white/70" />
+                <div className="flex items-center">
+                  <div className="relative">
+                    <select
+                      id="register-month-select"
+                      value={activeMonth}
+                      disabled={isLoading}
+                      onChange={(e) => onMonthSelect(Number(e.target.value))}
+                      className="bg-transparent text-white font-extrabold text-xs px-1.5 py-0.5 focus:outline-none cursor-pointer appearance-none pr-4"
+                    >
+                      {availableMonths.map(({ label, index }) => (
+                        <option
+                          key={label}
+                          value={index}
+                          className="text-slate-900 dark:text-slate-100"
+                        >
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-3 w-3 text-white/70" />
+                  </div>
+
+                  <div className="relative">
+                    <select
+                      id="register-year-select"
+                      value={activeYear}
+                      disabled={isLoading}
+                      onChange={(e) => onYearSelect(Number(e.target.value))}
+                      className="bg-transparent text-white font-extrabold text-xs px-1 py-0.5 focus:outline-none cursor-pointer appearance-none pr-4"
+                    >
+                      {yearOptions.map((y) => (
+                        <option
+                          key={y}
+                          value={y}
+                          className="text-slate-900 dark:text-slate-100"
+                        >
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-3 w-3 text-white/70" />
+                  </div>
                 </div>
 
-                <div className="relative">
-                  <select
-                    id="register-year-select"
-                    value={activeYear}
-                    disabled={isLoading}
-                    onChange={(e) => onYearSelect(Number(e.target.value))}
-                    className="bg-transparent text-white font-extrabold text-xs px-1 py-0.5 focus:outline-none cursor-pointer appearance-none pr-4"
-                  >
-                    {yearOptions.map((y) => (
-                      <option
-                        key={y}
-                        value={y}
-                        className="text-slate-900 dark:text-slate-100"
-                      >
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-3 w-3 text-white/70" />
-                </div>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  disabled={isLoading || isAtMax}
+                  className="p-1 rounded-md bg-white/15 hover:bg-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors disabled:opacity-30 cursor-pointer"
+                  title="Next Month"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={handleNextMonth}
-                disabled={isLoading || isAtMax}
-                className="p-1 rounded-md bg-white/15 hover:bg-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors disabled:opacity-30 cursor-pointer"
-                title="Next Month"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Single Pending Requests Button (no mobile duplicate) */}
+                {typeof onOpenVerifyModal === "function" && (
+                  <button
+                    type="button"
+                    onClick={onOpenVerifyModal}
+                    className={`relative inline-flex px-2 py-1 text-[11px] font-black rounded-lg transition-colors items-center gap-1 shadow-xs cursor-pointer shrink-0 border whitespace-nowrap ${
+                      pendingCount > 0
+                        ? "bg-amber-300 hover:bg-amber-200 text-amber-950 border-amber-200"
+                        : "bg-white/15 hover:bg-white/25 text-white border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700"
+                    }`}
+                    title={
+                      pendingCount > 0
+                        ? `${pendingCount} attendance request(s) awaiting verification`
+                        : "Verify student attendance requests (0 pending)"
+                    }
+                  >
+                    {pendingCount > 0 && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-ping" />
+                    )}
+                    <Clock className={`w-3.5 h-3.5 ${pendingCount > 0 ? "text-amber-950" : "text-white"}`} />
+                    <span className="hidden sm:inline">
+                      {pendingCount > 0 ? `${pendingCount} Pending` : "Requests (0)"}
+                    </span>
+                    <span className="sm:hidden">{pendingCount}</span>
+                  </button>
+                )}
+
+                {/* Single Verify Stats Button */}
+                {typeof onVerifyStats === "function" && (
+                  <button
+                    type="button"
+                    onClick={onVerifyStats}
+                    disabled={isLoading || isVerifyingStats || !selectedBatch}
+                    className="inline-flex px-2 py-1 text-[11px] font-black bg-amber-400 hover:bg-amber-300 active:scale-95 text-amber-950 rounded-lg transition-colors items-center gap-1 shadow-xs disabled:opacity-40 cursor-pointer shrink-0 border border-amber-300/60 whitespace-nowrap"
+                    title="Audit and verify monthly attendance statistics"
+                  >
+                    {isVerifyingStats ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin text-amber-950" />
+                        <span className="hidden sm:inline">Auditing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-3.5 h-3.5 text-amber-950" />
+                        <span className="hidden sm:inline">Verify Stats</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
-
-            {/* Single Pending Requests Button (no mobile duplicate) */}
-            {typeof onOpenVerifyModal === "function" && (
-              <button
-                type="button"
-                onClick={onOpenVerifyModal}
-                className={`relative inline-flex px-2 py-1 text-[11px] font-black rounded-lg transition-colors items-center gap-1 shadow-xs cursor-pointer shrink-0 border whitespace-nowrap ${
-                  pendingCount > 0
-                    ? "bg-amber-300 hover:bg-amber-200 text-amber-950 border-amber-200"
-                    : "bg-white/15 hover:bg-white/25 text-white border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700"
-                }`}
-                title={
-                  pendingCount > 0
-                    ? `${pendingCount} attendance request(s) awaiting verification`
-                    : "Verify student attendance requests (0 pending)"
-                }
-              >
-                {pendingCount > 0 && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-ping" />
-                )}
-                <Clock className={`w-3.5 h-3.5 ${pendingCount > 0 ? "text-amber-950" : "text-white"}`} />
-                <span className="hidden sm:inline">
-                  {pendingCount > 0 ? `${pendingCount} Pending` : "Requests (0)"}
-                </span>
-                <span className="sm:hidden">{pendingCount}</span>
-              </button>
-            )}
-
-            {/* Single Verify Stats Button */}
-            {typeof onVerifyStats === "function" && (
-              <button
-                type="button"
-                onClick={onVerifyStats}
-                disabled={isLoading || isVerifyingStats || !selectedBatch}
-                className="inline-flex px-2 py-1 text-[11px] font-black bg-amber-400 hover:bg-amber-300 active:scale-95 text-amber-950 rounded-lg transition-colors items-center gap-1 shadow-xs disabled:opacity-40 cursor-pointer shrink-0 border border-amber-300/60 whitespace-nowrap"
-                title="Audit and verify monthly attendance statistics"
-              >
-                {isVerifyingStats ? (
-                  <>
-                    <Loader2 className="w-3 h-3 animate-spin text-amber-950" />
-                    <span className="hidden sm:inline">Auditing...</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-3.5 h-3.5 text-amber-950" />
-                    <span className="hidden sm:inline">Verify Stats</span>
-                  </>
-                )}
-              </button>
-            )}
           </div>
         </div>
 
         {/* Bottom Integrated Controls Strip */}
-        <div className="flex items-center justify-between gap-1.5 bg-black/15 dark:bg-slate-900/50 rounded-lg py-1 px-2 border border-white/15 dark:border-slate-800 text-[11px] overflow-x-auto no-scrollbar sm:flex-wrap">
-          <div className="flex items-center gap-1.5 shrink-0 sm:flex-wrap">
+        <div className="flex items-center justify-between gap-1.5 bg-black/15 dark:bg-slate-900/50 rounded-lg py-1 px-2 pr-2.5 border border-white/15 dark:border-slate-800 text-[11px] overflow-x-auto no-scrollbar sm:flex-wrap">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 sm:flex-wrap">
             <span className="font-bold text-white/75 uppercase tracking-wider text-[10px]">
               Show:
             </span>
@@ -288,7 +296,7 @@ const AttendanceHeader = memo(function AttendanceHeader({
                 key={group}
                 type="button"
                 onClick={() => toggleGroup(group)}
-                className={`px-2 py-0.5 font-bold rounded-md border transition-colors cursor-pointer text-[11px] ${
+                className={`px-1.5 sm:px-2 py-0.5 font-bold rounded-md border transition-colors cursor-pointer text-[11px] whitespace-nowrap shrink-0 ${
                   columnVisibility && columnVisibility[group]
                     ? "bg-white text-indigo-700 border-white shadow-2xs dark:bg-indigo-500 dark:text-white dark:border-indigo-400"
                     : "bg-white/10 dark:bg-slate-800/80 text-white/80 border-white/20 dark:border-slate-700 hover:bg-white/20 dark:hover:bg-slate-700"
@@ -298,11 +306,26 @@ const AttendanceHeader = memo(function AttendanceHeader({
               </button>
             ))}
 
+            {typeof onToggleLowAttendance === "function" && (
+              <button
+                type="button"
+                onClick={onToggleLowAttendance}
+                title="Show only students below 80% attendance this month"
+                className={`px-1.5 sm:px-2 py-0.5 font-bold rounded-md border transition-colors cursor-pointer text-[11px] whitespace-nowrap shrink-0 tabular-nums ${
+                  lowAttendanceOnly
+                    ? "bg-rose-500 text-white border-rose-400 shadow-2xs"
+                    : "bg-white/10 dark:bg-slate-800/80 text-white/90 border-white/20 dark:border-slate-700 hover:bg-white/20 dark:hover:bg-slate-700"
+                }`}
+              >
+                {lowAttendanceCount > 0 ? `<80% (${lowAttendanceCount})` : "<80%"}
+              </button>
+            )}
+
             {selectedStudentName && onClearSelectedStudent && (
               <button
                 type="button"
                 onClick={onClearSelectedStudent}
-                className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700 text-[10px] font-bold hover:bg-white cursor-pointer max-w-[200px]"
+                className="ml-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700 text-[10px] font-bold hover:bg-white cursor-pointer max-w-[200px] shrink-0"
                 title="Clear highlighted row"
               >
                 <span className="truncate">Row: {selectedStudentName}</span>
@@ -315,7 +338,7 @@ const AttendanceHeader = memo(function AttendanceHeader({
             type="button"
             onClick={() => setCompactView && setCompactView((v) => !v)}
             title={compactView ? "Switch to comfortable spacing" : "Switch to compact spacing"}
-            className={`px-2 py-0.5 font-bold rounded-md border transition-colors cursor-pointer flex items-center gap-1 text-[11px] shrink-0 ${
+            className={`px-1.5 sm:px-2 py-0.5 font-bold rounded-md border transition-colors cursor-pointer flex items-center gap-1 text-[11px] shrink-0 whitespace-nowrap ${
               compactView
                 ? "bg-amber-400 text-amber-950 border-amber-300 shadow-2xs"
                 : "bg-white/15 text-white border-white/25 hover:bg-white/25"

@@ -69,6 +69,39 @@ class HolidayService {
     }
   }
 
+  /**
+   * Fetch holiday records for multiple batches on a single date in chunked queries.
+   * Returns a Map: batchId => holidayDoc
+   */
+  async getHolidaysForBatchesByDate(batchIds = [], dateStr) {
+    const normalizedDate = String(dateStr || "").substring(0, 10);
+    const uniqueIds = [...new Set((batchIds || []).filter((id) => typeof id === "string" && id.trim()))];
+    const resultMap = new Map();
+
+    if (uniqueIds.length === 0 || !normalizedDate) return resultMap;
+
+    const chunkSize = 50;
+    try {
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const rows = await this.getAllHolidays([
+          Query.equal("batchId", chunk),
+          Query.equal("date", normalizedDate),
+        ]);
+
+        (rows || []).forEach((h) => {
+          const bId = typeof h.batchId === "object" ? h.batchId?.$id : h.batchId;
+          if (bId && !resultMap.has(bId)) {
+            resultMap.set(bId, h);
+          }
+        });
+      }
+      return resultMap;
+    } catch (error) {
+      throw new Error(`Error fetching holidays for batches: ${error.message}`);
+    }
+  }
+
   async removeHoliday(holidayId, batchId = null, date = null) {
     try {
       const functions = appwriteService.getFunctions();

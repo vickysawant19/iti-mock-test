@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import React, { useMemo } from "react";
 import { format, getMonth, getYear, parseISO, setMonth, setYear } from "date-fns";
 import { ChevronLeft, ChevronRight, ChevronDown, RotateCcw } from "lucide-react";
@@ -115,7 +116,7 @@ const MonthYearSelector = React.memo(({
         disabled={isAtMin}
         aria-label="Previous month"
         title="Previous month"
-        className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors active:scale-95 flex-shrink-0 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        className="flex items-center justify-center w-8 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors active:scale-95 flex-shrink-0 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       >
         <ChevronLeft className="w-4 h-4" />
       </button>
@@ -126,7 +127,7 @@ const MonthYearSelector = React.memo(({
           aria-label="Select month"
           value={activeMonth}
           onChange={(e) => handleMonthSelect(Number(e.target.value))}
-          className="appearance-none bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs px-3 py-1.5 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+          className="appearance-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold text-xs px-3 py-1.5 pr-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
         >
           {availableMonths.map(({ label, index }) => (
             <option key={index} value={index}>
@@ -143,7 +144,7 @@ const MonthYearSelector = React.memo(({
           aria-label="Select year"
           value={activeYear}
           onChange={(e) => handleYearSelect(Number(e.target.value))}
-          className="appearance-none bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs px-3 py-1.5 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+          className="appearance-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold text-xs px-3 py-1.5 pr-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
         >
           {yearOptions.map((year) => (
             <option key={year} value={year}>
@@ -160,7 +161,7 @@ const MonthYearSelector = React.memo(({
         disabled={isAtMax}
         aria-label="Next month"
         title="Next month"
-        className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors active:scale-95 flex-shrink-0 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        className="flex items-center justify-center w-8 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors active:scale-95 flex-shrink-0 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       >
         <ChevronRight className="w-4 h-4" />
       </button>

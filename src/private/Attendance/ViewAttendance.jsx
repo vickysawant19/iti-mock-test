@@ -32,7 +32,7 @@ const StatCard = ({ icon: Icon, label, value, colorClass, borderClass }) => (
 const AttendanceBadge = ({ pct }) => {
   const p = Number(pct);
   let styles = "";
-  if (p >= 75) {
+  if (p >= 80) {
     styles = "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/30";
   } else if (p >= 50) {
     styles = "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800/30";

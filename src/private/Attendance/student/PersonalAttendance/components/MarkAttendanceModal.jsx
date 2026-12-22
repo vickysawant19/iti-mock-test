@@ -1,9 +1,11 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { useMemo, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { format, eachDayOfInterval, parseISO } from "date-fns";
 import {
   Check,
   X,
   MapPin,
+  Map as MapIcon,
+  ChevronDown,
   Loader2,
   Clock,
   AlertCircle,
@@ -16,6 +18,10 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
+
+const LiveGeofenceMap = lazy(() =>
+  import("@/private/Attendance/components/LiveGeofenceMap"),
+);
 
 const isSecondOrFourthSaturday = (dateObj) => {
   if (dateObj.getDay() !== 6) return false;
@@ -118,9 +124,11 @@ const MarkAttendanceModal = ({
   locationText,
   locLoading,
   locError,
+  onRefreshLocation,
   calculateDistance,
 }) => {
   const [isMarking, setIsMarking] = useState(false);
+  const [showModalMap, setShowModalMap] = useState(false);
   const [markedResult, setMarkedResult] = useState(null);
   const [pastReason, setPastReason] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("present");
@@ -156,6 +164,7 @@ const MarkAttendanceModal = ({
       setIsResubmitting(false);
       setIsEditingPending(false);
       setIsCancellingPending(false);
+      setShowModalMap(false);
       setPendingEditStatus("present");
       setPendingEditReason("");
     }
@@ -1138,6 +1147,50 @@ const MarkAttendanceModal = ({
                         <span>0 m</span>
                         <span className="text-emerald-600 dark:text-emerald-500">Limit: {maxRadius} m</span>
                       </div>
+                    </div>
+                  )}
+
+                  {/* Collapsible Lazy-Loaded Campus Map Preview */}
+                  {batchData?.location && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowModalMap((v) => !v)}
+                        aria-expanded={showModalMap}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapIcon className="w-3.5 h-3.5 text-indigo-500" />
+                          {showModalMap ? "Hide Campus Map" : "View Campus Map"}
+                        </span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            showModalMap ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+                      {showModalMap && (
+                        <Suspense
+                          fallback={
+                            <div className="h-48 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+                              <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+                              Loading map…
+                            </div>
+                          }
+                        >
+                          <LiveGeofenceMap
+                            campusLocation={batchData?.location}
+                            userLocation={deviceLocation}
+                            radiusMeters={maxRadius}
+                            distance={distance}
+                            isInRange={isMarkingAllowed}
+                            campusName={batchData?.BatchName || "College Campus"}
+                            onRefreshLocation={onRefreshLocation}
+                            heightClass="h-48"
+                            allowExpand={false}
+                          />
+                        </Suspense>
+                      )}
                     </div>
                   )}
                 </>

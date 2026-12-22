@@ -433,7 +433,7 @@ const StudentIndividualAttendancePage = () => {
     const totalAbsent = ovAbsent + curAbsent;
     const totalWorking = totalPresent + totalAbsent;
     const totalRate = totalWorking > 0 ? parseFloat(((totalPresent / totalWorking) * 100).toFixed(1)) : 0;
-    const isGoodStanding = totalRate >= 75;
+    const isGoodStanding = totalRate >= 80;
 
     return {
       totalWorking,
@@ -813,7 +813,7 @@ const StudentIndividualAttendancePage = () => {
                 </span>
                 <span className={`text-xs font-black inline-flex items-center gap-1 ${combinedOverallStats.isGoodStanding ? "text-emerald-400" : "text-rose-400"}`}>
                   <Award className="w-3.5 h-3.5" />
-                  {combinedOverallStats.isGoodStanding ? "Good Standing (≥75%)" : "Risk Warning (<75%)"}
+                  {combinedOverallStats.isGoodStanding ? "Good Standing (≥80%)" : "Risk Warning (<80%)"}
                 </span>
               </div>
             </div>
@@ -1683,7 +1683,7 @@ const StudentIndividualAttendancePage = () => {
                   </p>
                   <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${combinedOverallStats.isGoodStanding ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"}`}>
                     <Award size={11} />
-                    {combinedOverallStats.isGoodStanding ? "Good Standing (≥75%)" : "Risk Warning (<75%)"}
+                    {combinedOverallStats.isGoodStanding ? "Good Standing (≥80%)" : "Risk Warning (<80%)"}
                   </div>
                 </div>
               </div>
@@ -1714,8 +1714,8 @@ const StudentIndividualAttendancePage = () => {
                     {format(selectedMonth, "MMMM yyyy")} Stats
                   </h4>
                 </div>
-                <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${monthStats.percentage >= 75 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
-                  {monthStats.percentage >= 75 ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
+                <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${monthStats.percentage >= 80 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+                  {monthStats.percentage >= 80 ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
                   {monthStats.percentage}%
                 </span>
               </div>

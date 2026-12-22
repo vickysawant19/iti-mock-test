@@ -46,6 +46,7 @@ const AttendanceTable = memo(function AttendanceTable({
   onOpenStudentProfile,
   columnVisibility,
   compactView: compactViewProp,
+  lowAttendanceOnly = false,
 }) {
   const compactView = compactViewProp !== undefined ? compactViewProp : true;
   const isMobile = useIsMobile();
@@ -216,6 +217,7 @@ const AttendanceTable = memo(function AttendanceTable({
                 onOpenStudentProfile={onOpenStudentProfile}
                 matrixData={matrixData}
                 selectedBatch={selectedBatch}
+                lowAttendanceOnly={lowAttendanceOnly}
               />
               <AttendanceTableFooter
                 students={students}

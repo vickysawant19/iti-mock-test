@@ -258,7 +258,7 @@ export const useBatchStats = (batchId, batchData, selectedMonth) => {
 
       let status = "active";
       if (totalAtt < 50) status = "critical";
-      else if (totalAtt < 75) status = "warning";
+      else if (totalAtt < 80) status = "warning";
 
       return {
         studentId: sid,
@@ -307,7 +307,7 @@ export const useBatchStats = (batchId, batchData, selectedMonth) => {
       (studentRows.reduce((s, r) => s + r.avgScore, 0) / total).toFixed(1)
     );
     const lowAttendanceCount = studentRows.filter(
-      (s) => s.totalAttendancePercent < 75
+      (s) => s.totalAttendancePercent < 80
     ).length;
 
     return { totalStudents: total, activeStudents: active, avgAttendance, avgScore, lowAttendanceCount };

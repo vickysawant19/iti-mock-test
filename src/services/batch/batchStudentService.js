@@ -185,6 +185,59 @@ export class BatchStudentService {
     }
   }
 
+  /**
+   * Fetch enrolled students for multiple batches in chunked batched queries.
+   * Returns a Map: batchId => Array<memberDoc>
+   */
+  async getStudentsForBatches(batchIds = []) {
+    const uniqueIds = [...new Set((batchIds || []).filter((id) => typeof id === "string" && id.trim()))];
+    const resultMap = new Map();
+    uniqueIds.forEach((id) => resultMap.set(id, []));
+
+    if (uniqueIds.length === 0) return resultMap;
+
+    const chunkSize = 50;
+    const pageLimit = 500;
+
+    try {
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        let offset = 0;
+        let total = Infinity;
+
+        while (offset < total) {
+          const response = await this.database.listRows({
+            databaseId: conf.databaseId,
+            tableId: conf.batchStudentsCollectionId,
+            queries: [
+              Query.equal("batchId", chunk),
+              Query.limit(pageLimit),
+              Query.offset(offset),
+            ],
+          });
+
+          const rows = response.rows || response.documents || [];
+          total = typeof response.total === "number" ? response.total : offset + rows.length;
+
+          rows.forEach((row) => {
+            const bId = typeof row.batchId === "object" ? row.batchId?.$id : row.batchId;
+            if (bId && resultMap.has(bId)) {
+              resultMap.get(bId).push(row);
+            }
+          });
+
+          offset += rows.length;
+          if (rows.length < pageLimit) break;
+        }
+      }
+
+      return resultMap;
+    } catch (error) {
+      console.error("Appwrite error: getStudentsForBatches:", error);
+      throw new Error(`Error: ${error.message}`);
+    }
+  }
+
   async removeStudent(batchId, studentId) {
     if (!batchId || !studentId) throw new Error("batchId and studentId are required");
 

@@ -185,6 +185,7 @@ const AttendanceRegister = () => {
   // ── Core state ───────────────────────────────────────────────────────────
   const [columnVisibility, setColumnVisibility] = useState(DEFAULT_VISIBILITY);
   const [compactView, setCompactView] = useState(true);
+  const [lowAttendanceOnly, setLowAttendanceOnly] = useState(false);
   const [batches,          setBatches]          = useState(new Map());
   const [selectedBatch,    setSelectedBatch]    = useState("");
   const [students,         setStudents]         = useState(null);
@@ -441,10 +442,13 @@ const AttendanceRegister = () => {
       docs.forEach((batch) => newMap.set(batch.$id, batch));
       setBatches(newMap);
 
-      // Auto-select: prefer the globally active batch, fall back to last in list
+      // Auto-select: prefer URL ?batchId=, then globally active batch, fall back to last in list
       if (docs.length > 0) {
+        const batchIdParam = searchParams.get("batchId");
         const preferredId =
-          activeBatchId && newMap.has(activeBatchId)
+          batchIdParam && newMap.has(batchIdParam)
+            ? batchIdParam
+            : activeBatchId && newMap.has(activeBatchId)
             ? activeBatchId
             : docs[docs.length - 1].$id;
         setSelectedBatch(preferredId);
@@ -455,7 +459,7 @@ const AttendanceRegister = () => {
     } finally {
       updateLoading("initial", false);
     }
-  }, [profile?.userId, activeBatchId, updateLoading, isActiveBatchInitialized, reduxUserBatches]);
+  }, [profile?.userId, activeBatchId, searchParams, updateLoading, isActiveBatchInitialized, reduxUserBatches]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Fetch: students + holidays (runs when selectedBatch changes)
@@ -945,6 +949,11 @@ const AttendanceRegister = () => {
   // ─────────────────────────────────────────────────────────────────────────
   // Action: bulk save from modal
   // ─────────────────────────────────────────────────────────────────────────
+  const handleCloseModal = useCallback(() => {
+    setIsModalOpen(false);
+    setSelectedDate(null);
+  }, []);
+
   const handleSaveAttendance = useCallback(
     async (statuses) => {
       const mergeSavedAttendance = (docs = [], extraUserIds = []) => {
@@ -1034,7 +1043,7 @@ const AttendanceRegister = () => {
         throw error;
       }
     },
-    [batches, selectedBatch, selectedDate, user?.$id, holidays, syncCurrentMonthStatsForUsers],
+    [batches, selectedBatch, selectedDate, user?.$id, holidays, syncCurrentMonthStatsForUsers, handleCloseModal],
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1174,7 +1183,6 @@ const AttendanceRegister = () => {
   // Modal helpers
   // ─────────────────────────────────────────────────────────────────────────
   const handleOpenModal         = useCallback((date)    => { setSelectedDate(date);    setIsModalOpen(true);  }, []);
-  const handleCloseModal        = useCallback(()        => { setIsModalOpen(false);    setSelectedDate(null); }, []);
   const handleOpenStudentModal  = useCallback((student, date = null) => {
     if (student?.userId) {
       setActiveStudentId(student.userId);
@@ -1195,6 +1203,33 @@ const AttendanceRegister = () => {
   const handleOpenVerifyModal = useCallback(() => {
     setIsVerifyModalOpen(true);
   }, []);
+  const handleToggleLowAttendance = useCallback(() => {
+    setLowAttendanceOnly((prev) => !prev);
+  }, []);
+  const lowAttendanceCount = useMemo(() => {
+    if (!students?.length) return 0;
+    const yearMonthStr = format(selectedMonth, "yyyy-MM");
+    let count = 0;
+    students.forEach((stu) => {
+      if (!stu || stu.isTeacher) return;
+      const preStat = currentMonthlyStatsMap?.get(stu.userId);
+      const stat =
+        preStat && preStat.workingDays !== undefined
+          ? preStat
+          : computeUserMonthStats({
+              records: newAttendance,
+              userId: stu.userId,
+              batchId: selectedBatch,
+              yearMonth: yearMonthStr,
+              holidaysMap: holidays,
+              enrollmentDate: stu.enrollmentDate,
+            });
+      if ((stat.workingDays || 0) > 0 && Number(stat.attendancePercentage) < 80) {
+        count += 1;
+      }
+    });
+    return count;
+  }, [students, currentMonthlyStatsMap, newAttendance, selectedBatch, selectedMonth, holidays]);
   const batchesArray = useMemo(() => [...batches.values()], [batches]);
   const selectedStudentName = useMemo(() => {
     if (!activeStudentId || !students?.length) return null;
@@ -1293,6 +1328,7 @@ const AttendanceRegister = () => {
   useEffect(() => {
     if (!selectedBatch) return;
     setActiveStudentId(null);
+    setLowAttendanceOnly(false);
     fetchStudentsAndHolidays();
     return () => abortControllerRef.current?.abort();
   }, [selectedBatch, fetchStudentsAndHolidays]);
@@ -1348,6 +1384,9 @@ const AttendanceRegister = () => {
           onOpenVerifyModal={handleOpenVerifyModal}
           selectedStudentName={selectedStudentName}
           onClearSelectedStudent={handleClearSelectedStudent}
+          lowAttendanceOnly={lowAttendanceOnly}
+          onToggleLowAttendance={handleToggleLowAttendance}
+          lowAttendanceCount={lowAttendanceCount}
         />
 
 
@@ -1453,6 +1492,7 @@ const AttendanceRegister = () => {
           batchEndDate={rawBatchEndDate}
           onOpenStudentAttendanceModal={handleOpenStudentModal}
           onOpenStudentProfile={handleOpenStudentProfile}
+          lowAttendanceOnly={lowAttendanceOnly}
           columnVisibility={columnVisibility}
           setColumnVisibility={setColumnVisibility}
           compactView={compactView}

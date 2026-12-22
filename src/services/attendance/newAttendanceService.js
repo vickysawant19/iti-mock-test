@@ -1142,7 +1142,7 @@ class NewAttendanceService {
   }
 
   // Get students with low attendance
-  async getLowAttendanceStudents(batchId, startDate, endDate, threshold = 75) {
+  async getLowAttendanceStudents(batchId, startDate, endDate, threshold = 80) {
     if (!batchId) return [];
     try {
       const queries = [Query.equal("batchId", batchId)];
@@ -1742,6 +1742,125 @@ class NewAttendanceService {
         error,
       );
       return new Map();
+    }
+  }
+
+  /**
+   * Fetch attendance rows for multiple batches on a single date in chunked queries.
+   * Returns a Map: batchId => Array<attendanceDoc>
+   */
+  async getAttendanceForBatchesByDate(batchIds = [], dateInput) {
+    const uniqueIds = [...new Set((batchIds || []).filter((id) => typeof id === "string" && id.trim()))];
+    const resultMap = new Map();
+    uniqueIds.forEach((id) => resultMap.set(id, []));
+
+    if (uniqueIds.length === 0 || !dateInput) return resultMap;
+
+    const dateStr =
+      typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}/.test(dateInput)
+        ? dateInput.substring(0, 10)
+        : this.formatDate(dateInput);
+
+    const chunkSize = 50;
+    try {
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const res = await this.fetchAllDocuments([
+          Query.equal("batchId", chunk),
+          Query.equal("date", dateStr),
+        ]);
+
+        (res?.documents || []).forEach((row) => {
+          const bId = typeof row.batchId === "object" ? row.batchId?.$id : row.batchId;
+          if (bId && resultMap.has(bId)) {
+            resultMap.get(bId).push(row);
+          }
+        });
+      }
+
+      return resultMap;
+    } catch (error) {
+      console.error(
+        "[newAttendanceService] Error fetching attendance for batches by date:",
+        error,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch pre-aggregated monthly stats for multiple batches in chunked queries.
+   * Returns a Map: batchId => Map<userId, statsDoc>
+   */
+  async getMonthlyStatsForBatches(batchIds = [], yearMonth) {
+    const uniqueIds = [...new Set((batchIds || []).filter((id) => typeof id === "string" && id.trim()))];
+    const resultMap = new Map();
+    uniqueIds.forEach((id) => resultMap.set(id, new Map()));
+
+    if (uniqueIds.length === 0 || !yearMonth) return resultMap;
+
+    const tableId =
+      conf.monthlyAttendanceStatsCollectionId || "monthlyAttendanceStats";
+    const chunkSize = 50;
+    const pageLimit = 500;
+    const selectFields = [
+      "userId",
+      "batchId",
+      "yearMonth",
+      "workingDays",
+      "presentDays",
+      "absentDays",
+      "casualLeaves",
+      "sickLeaves",
+      "specialLeaves",
+      "onDutyLeaves",
+      "halfDays",
+      "lateDays",
+      "totalPresent",
+      "attendancePercentage",
+    ];
+
+    try {
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        let offset = 0;
+        let total = Infinity;
+
+        while (offset < total) {
+          const response = await this.database.listRows({
+            databaseId: conf.databaseId,
+            tableId,
+            queries: [
+              Query.equal("batchId", chunk),
+              Query.equal("yearMonth", yearMonth),
+              Query.limit(pageLimit),
+              Query.offset(offset),
+              Query.select(selectFields),
+            ],
+          });
+
+          const rows = response.rows || response.documents || [];
+          total = typeof response.total === "number" ? response.total : offset + rows.length;
+
+          rows.forEach((doc) => {
+            const bId = typeof doc.batchId === "object" ? doc.batchId?.$id : doc.batchId;
+            if (bId && resultMap.has(bId) && doc.userId) {
+              resultMap.get(bId).set(doc.userId, doc);
+            }
+          });
+
+          offset += rows.length;
+          if (rows.length < pageLimit) break;
+        }
+      }
+
+      return resultMap;
+    } catch (error) {
+      console.error(
+        "[newAttendanceService] Error fetching monthly stats for batches:",
+        error,
+      );
+      throw error;
     }
   }
 

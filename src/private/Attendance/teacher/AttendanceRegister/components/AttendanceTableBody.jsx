@@ -25,7 +25,7 @@ const getStatusInfo = (st) => {
 
 const pctColorClass = (pct, selected) => {
   const n = Number(pct);
-  if (n >= 75) return selected ? "text-emerald-700 dark:text-emerald-300" : "text-emerald-700 dark:text-emerald-400";
+  if (n >= 80) return selected ? "text-emerald-700 dark:text-emerald-300" : "text-emerald-700 dark:text-emerald-400";
   if (n >= 50) return selected ? "text-amber-700 dark:text-amber-300" : "text-amber-700 dark:text-amber-400";
   return selected ? "text-rose-700 dark:text-rose-300" : "text-rose-700 dark:text-rose-400";
 };
@@ -47,6 +47,7 @@ const AttendanceTableBody = memo(function AttendanceTableBody({
   onOpenStudentProfile,
   matrixData,
   selectedBatch = "",
+  lowAttendanceOnly = false,
 }) {
   const cell = compactView ? "py-1 px-0.5 text-[11px]" : "py-1.5 px-2 text-xs";
   const stickyCell = compactView ? "py-1 px-1.5 text-xs" : "py-1.5 px-2 text-xs sm:text-sm";
@@ -73,6 +74,22 @@ const AttendanceTableBody = memo(function AttendanceTableBody({
     nonTeacherCount = 0,
     hasAnyHolidaysInMonth = false,
   } = matrixData || {};
+
+  const visibleStudentRows = useMemo(() => {
+    if (!lowAttendanceOnly) return studentRows;
+    return studentRows.filter(({ student, stats }) => {
+      const preStat = currentMonthlyStatsMap?.get(student.userId);
+      const wd =
+        preStat?.workingDays !== undefined
+          ? preStat.workingDays
+          : stats.currentMonthWorkingDays;
+      const pct =
+        preStat?.attendancePercentage !== undefined
+          ? preStat.attendancePercentage
+          : stats.currentMonthPercentage;
+      return wd > 0 && Number(pct) < 80;
+    });
+  }, [lowAttendanceOnly, studentRows, currentMonthlyStatsMap]);
 
   const docsByUserDate = attendanceFlagData?.docsByUserDate;
   const studentFlags = attendanceFlagData?.studentFlags;
@@ -371,7 +388,9 @@ const AttendanceTableBody = memo(function AttendanceTableBody({
               style={nameColStyle}
               className="h-4 sticky left-0 z-20 bg-slate-200 dark:bg-slate-950 border-b border-r border-slate-300 dark:border-slate-800 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400"
             >
-              Students ({nonTeacherCount})
+              {lowAttendanceOnly
+                ? `Students (${visibleStudentRows.length}/${nonTeacherCount} <80%)`
+                : `Students (${nonTeacherCount})`}
             </td>
             {columnVisibility.daily && resolvedHolidayDays.length > 0 && (
               <td colSpan={resolvedHolidayDays.length} className="h-4 bg-slate-200/80 dark:bg-slate-950 border-b border-r border-slate-300 dark:border-slate-800 p-0" />
@@ -383,7 +402,7 @@ const AttendanceTableBody = memo(function AttendanceTableBody({
         )}
 
         {/* ── 2. DEDICATED HOLIDAY ANCHOR ROW ── */}
-        {hasAnyHolidaysInMonth && nonTeacherCount > 0 && (
+        {hasAnyHolidaysInMonth && visibleStudentRows.length > 0 && (
           <tr className="h-0 p-0 m-0 border-0 leading-none" style={{ height: 0, padding: 0, margin: 0, border: 0 }}>
             {columnVisibility.previous && (
               <>
@@ -403,7 +422,7 @@ const AttendanceTableBody = memo(function AttendanceTableBody({
                   return (
                     <td
                       key={`holiday-anchor-${d.date}`}
-                      rowSpan={nonTeacherCount + 1}
+                      rowSpan={visibleStudentRows.length + 1}
                       title={`Date: ${d.dateTitleFmt}\nHoliday: ${d.holidayText}\nCampus Holiday • All Students Exempted${
                         holidayExtraCount > 0
                           ? `\n⚠ ${holidayExtraCount} extra student attendance record(s) found on this holiday`
@@ -452,7 +471,21 @@ const AttendanceTableBody = memo(function AttendanceTableBody({
         )}
 
         {/* ── 3. STUDENT ROWS ── */}
-        {studentRows.map(({ student, days, stats }, studentIdx) => {
+        {lowAttendanceOnly && visibleStudentRows.length === 0 ? (
+          <tr>
+            <td
+              colSpan={
+                (columnVisibility.previous ? 7 : 0) +
+                1 +
+                (columnVisibility.daily ? resolvedHolidayDays.length : 0) +
+                (columnVisibility.summary ? 7 : 0)
+              }
+              className="py-6 px-4 text-center text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/20 border-b border-slate-200 dark:border-slate-800"
+            >
+              All students have ≥ 80% attendance for this month.
+            </td>
+          </tr>
+        ) : visibleStudentRows.map(({ student, days, stats }, studentIdx) => {
           const studentUpdating = isStudentUpdating(student.userId);
           const isRowEven = studentIdx % 2 === 0;
           const isRowSelected = selectedStudentId === student.userId;

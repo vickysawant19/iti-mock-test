@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import React, { useMemo, useCallback } from "react";
 import Calendar from "react-calendar";
 import { format, parseISO, getMonth, getYear } from "date-fns";
@@ -130,7 +131,7 @@ const AttendanceCalendar = React.memo(({
       if (record?.remarks?.includes("[CORRECTION_REQUEST]")) {
         classes += "attendance-calendar-absent border-2 border-dashed border-amber-400 dark:border-amber-500 ";
       } else {
-        classes += "attendance-calendar-pending bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700 animate-pulse motion-reduce:animate-none ";
+        classes += "attendance-calendar-pending ";
       }
     } else if (record?.verificationStatus === "REJECTED") {
       classes += "attendance-calendar-rejected bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700 ";
@@ -490,7 +491,7 @@ const AttendanceCalendar = React.memo(({
       </div>
 
       {/* Selected Date Details Card with Single-Tap Action Button */}
-      <div className="mt-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex flex-col gap-2.5 text-xs">
+      <div className="mt-3 p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 flex flex-col gap-2.5 text-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 flex-wrap min-w-0">
             <CalendarIcon className="w-4 h-4 text-indigo-500 shrink-0" />
@@ -507,7 +508,7 @@ const AttendanceCalendar = React.memo(({
                 Holiday: {holidays.get(selectedDateKey) || "Campus Holiday"}
               </span>
             ) : selectedDetails.selectedRecord?.verificationStatus === "PENDING" ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 animate-pulse motion-reduce:animate-none">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                 <Clock className="w-3 h-3 shrink-0" />
                 {selectedDetails.selectedRecord.remarks?.includes("[CORRECTION_REQUEST]")
                   ? `Absent (Correction Pending: ${selectedDetails.selectedRecord.leaveType || selectedDetails.selectedRecord.status?.toUpperCase() || "P"})`

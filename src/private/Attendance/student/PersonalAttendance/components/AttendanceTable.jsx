@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+/* eslint-disable react/prop-types */
+import React, { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { Clock, ChevronRight, Filter } from "lucide-react";
 import { formatAttendanceTime } from "@/services/attendance/attendanceTrackingService";
@@ -57,23 +58,9 @@ const getStatusDotColor = (status) => {
   }
 };
 
-// Subtle full-row tint matching the status colour
-const getRowBgClass = (status) => {
-  switch (status) {
-    case "present":
-      return "bg-emerald-50/50 dark:bg-emerald-900/10 hover:bg-emerald-50 dark:hover:bg-emerald-900/20";
-    case "absent":
-      return "bg-rose-50/50 dark:bg-rose-900/10 hover:bg-rose-50 dark:hover:bg-rose-900/20";
-    case "late":
-      return "bg-amber-50/50 dark:bg-amber-900/10 hover:bg-amber-50 dark:hover:bg-amber-900/20";
-    case "leave":
-      return "bg-violet-50/50 dark:bg-violet-900/10 hover:bg-violet-50 dark:hover:bg-violet-900/20";
-    case "holiday":
-      return "bg-amber-50/60 dark:bg-amber-900/15 hover:bg-amber-100/70 dark:hover:bg-amber-900/25";
-    default:
-      return "hover:bg-slate-50 dark:hover:bg-slate-800/50";
-  }
-};
+// Clean neutral rows with subtle hover (status color stays restrained to pill badges)
+const getRowBgClass = () =>
+  "bg-white dark:bg-slate-900 hover:bg-slate-50/90 dark:hover:bg-slate-800/50";
 
 const getRecordCategory = (record, holidayMap) => {
   if (record.verificationStatus === "PENDING") return "pending";
@@ -119,7 +106,7 @@ const StatusBadge = ({ record, rowStatus, isHoliday }) => {
   if (record.verificationStatus === "PENDING") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 animate-pulse motion-reduce:animate-none"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70"
         title="Past attendance request awaiting instructor approval"
       >
         <span className="w-1.5 h-1.5 rounded-full flex-shrink-0 bg-amber-500" />
@@ -154,8 +141,16 @@ const AttendanceTable = React.memo(({
   onSelectDate,
   canMarkAttendance = false,
   canMarkPrevious = false,
+  initialFilter = "all",
+  filterSignal = 0,
 }) => {
-  const [activeFilter, setActiveFilter] = useState("all");
+  const [activeFilter, setActiveFilter] = useState(initialFilter || "all");
+
+  useEffect(() => {
+    if (filterSignal > 0 && initialFilter) {
+      setActiveFilter(initialFilter);
+    }
+  }, [filterSignal, initialFilter]);
 
   const holidayMap = useMemo(
     () => (holidays instanceof Map ? holidays : new Map()),
@@ -266,10 +261,10 @@ const AttendanceTable = React.memo(({
               key={pill.id}
               type="button"
               onClick={() => setActiveFilter(pill.id)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 isActive
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-700"
+                  ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs"
+                  : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600"
               }`}
             >
               <span>{pill.label}</span>
@@ -403,14 +398,7 @@ const AttendanceTable = React.memo(({
                   const dayFmt = format(dateObj, "EEE");
                   const actionLabel = getRowActionLabel(record, isHoliday);
 
-                  const borderColor =
-                    {
-                      present: "border-emerald-100 dark:border-emerald-900/20",
-                      absent: "border-rose-100 dark:border-rose-900/20",
-                      late: "border-amber-100 dark:border-amber-900/20",
-                      leave: "border-violet-100 dark:border-violet-900/20",
-                      holiday: "border-amber-100 dark:border-amber-900/20",
-                    }[rowStatus] || "border-slate-100 dark:border-slate-800";
+                  const borderColor = "border-slate-100 dark:border-slate-800";
 
                   const remarksText = isHoliday
                     ? holidayText || record.remarks || "Public Holiday"
